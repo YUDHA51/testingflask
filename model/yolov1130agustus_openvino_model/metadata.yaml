@@ -1,0 +1,18 @@
+description: Ultralytics YOLO11n model trained on /content/datasets/skrispsiydarnzgi-3/data.yaml
+author: Ultralytics
+date: '2025-09-30T11:19:54.077378'
+version: 8.3.55
+license: AGPL-3.0 License (https://ultralytics.com/license)
+docs: https://docs.ultralytics.com
+stride: 32
+task: detect
+batch: 1
+imgsz:
+- 640
+- 640
+names:
+  0: BB
+  1: KS
+  2: MP
+  3: SM
+  4: TB

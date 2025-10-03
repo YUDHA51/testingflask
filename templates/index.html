@@ -1,0 +1,1878 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistem Pemantauan Klasifikasi Kendaraan Bermotor</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .table-container { max-height: 400px; overflow-y: auto; }
+        .status-running { color: #10b981; }
+        .status-paused { color: #f59e0b; }
+        .status-starting { color: #3b82f6; }
+        .status-finished { color: #ef4444; }
+        .chart-container { position: relative; height: 400px; width: 100%; }
+        .small-chart-container { position: relative; height: 250px; width: 100%; }
+        .medium-chart-container { position: relative; height: 300px; width: 100%; }
+        .large-chart-container { position: relative; height: 350px; width: 100%; }
+        .gradient-bg { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
+        .card-shadow { box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05); }
+        .hover-scale { transition: transform 0.3s ease; }
+        .hover-scale:hover { transform: scale(1.02); }
+        .pulse-animation { animation: pulse 2s infinite; }
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+        .custom-scrollbar::-webkit-scrollbar { width: 8px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #888; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #555; }
+        .btn-loading { 
+            pointer-events: none; 
+            opacity: 0.7;
+        }
+        .notification {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            padding: 15px 20px;
+            border-radius: 8px;
+            color: white;
+            font-weight: 500;
+            z-index: 1000;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+            transform: translateX(150%);
+            transition: transform 0.3s ease;
+        }
+        .notification.show {
+            transform: translateX(0);
+        }
+        .notification.success {
+            background-color: #10b981;
+        }
+        .notification.error {
+            background-color: #ef4444;
+        }
+        .notification.info {
+            background-color: #3b82f6;
+        }
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.5);
+            animation: fadeIn 0.3s;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        .modal-content {
+            background-color: #fff;
+            margin: 10% auto;
+            padding: 20px;
+            border-radius: 10px;
+            width: 80%;
+            max-width: 600px;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
+            animation: slideIn 0.3s;
+        }
+        @keyframes slideIn {
+            from { transform: translateY(-50px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        .tab-content {
+            display: none;
+        }
+        .tab-content.active {
+            display: block;
+        }
+        .tab-button.active {
+            background-color: #4f46e5;
+            color: white;
+        }
+        .stat-card {
+            transition: all 0.3s ease;
+        }
+        .stat-card:hover {
+            transform: translateY(-5px);
+        }
+        .peak-indicator {
+            background-color: rgba(239, 68, 68, 0.2);
+        }
+        .avg-indicator {
+            background-color: rgba(59, 130, 246, 0.2);
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+        .legend-color {
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+            margin-right: 8px;
+        }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <header class="gradient-bg text-white shadow-lg">
+        <div class="container mx-auto px-4 py-6">
+            <div class="flex flex-col md:flex-row justify-between items-center">
+                <div class="flex items-center mb-4 md:mb-0">
+                    <i class="fas fa-car text-3xl mr-3"></i>
+                    <div>
+                        <h1 class="text-2xl font-bold">Sistem Pemantauan Klasifikasi Kendaraan Bermotor</h1>
+                        <p class="text-indigo-200 text-sm">Dashboard Klasifikasi Kendaraan Bermotor</p>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <div class="text-right">
+                        <p class="text-sm text-indigo-200">Terakhir diperbarui</p>
+                        <p id="lastUpdate" class="font-medium">--:--:--</p>
+                    </div>
+                    <div class="bg-white bg-opacity-20 rounded-full p-2">
+                        <i class="fas fa-sync-alt" id="refreshIcon"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <div class="container mx-auto px-4 py-6">
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+            <div class="bg-white rounded-xl p-4 card-shadow hover-scale">
+                <div class="flex justify-between items-start">
+                    <div>
+                        <p class="text-gray-500 text-sm">Total Kendaraan</p>
+                        <p id="totalVehicles" class="text-2xl font-bold text-gray-800 mt-1">0</p>
+                    </div>
+                    <div class="bg-blue-100 p-3 rounded-lg">
+                        <i class="fas fa-car text-blue-600"></i>
+                    </div>
+                </div>
+            </div>
+            <div class="bg-white rounded-xl p-4 card-shadow hover-scale">
+                <div class="flex justify-between items-start">
+                    <div>
+                        <p class="text-gray-500 text-sm">Jalur Aktif</p>
+                        <p id="activeLanes" class="text-2xl font-bold text-gray-800 mt-1">0</p>
+                    </div>
+                    <div class="bg-green-100 p-3 rounded-lg">
+                        <i class="fas fa-road text-green-600"></i>
+                    </div>
+                </div>
+            </div>
+            <div class="bg-white rounded-xl p-4 card-shadow hover-scale">
+                <div class="flex justify-between items-start">
+                    <div>
+                        <p class="text-gray-500 text-sm">Deteksi/menit</p>
+                        <p id="detectionRate" class="text-2xl font-bold text-gray-800 mt-1">0</p>
+                    </div>
+                    <div class="bg-purple-100 p-3 rounded-lg">
+                        <i class="fas fa-tachometer-alt text-purple-600"></i>
+                    </div>
+                </div>
+            </div>
+            <div class="bg-white rounded-xl p-4 card-shadow hover-scale">
+                <div class="flex justify-between items-start">
+                    <div>
+                        <p class="text-gray-500 text-sm">Status Sistem</p>
+                        <p id="systemStatus" class="text-lg font-bold mt-1 status-starting">Starting...</p>
+                    </div>
+                    <div id="statusIndicator" class="bg-blue-500 p-3 rounded-full pulse-animation">
+                        <i class="fas fa-circle text-white"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="bg-white rounded-xl shadow-lg overflow-hidden">
+                <div class="bg-gradient-to-r from-blue-600 to-indigo-700 text-white p-4">
+                    <h2 class="text-xl font-semibold flex items-center">
+                        <i class="fas fa-video mr-2"></i> Video Pemantauan
+                    </h2>
+                </div>
+                <div class="p-4">
+                    <div class="relative mb-4 rounded-lg overflow-hidden bg-gray-900">
+                        <img id="videoFeed" src="/video_feed" alt="Video Feed" class="w-full" />
+                        <div class="absolute top-0 right-0 bg-black bg-opacity-50 text-white px-3 py-1 rounded-bl-lg">
+                            <span id="timestamp" class="text-sm">--:--:--</span>
+                        </div>
+                    </div>
+                    <div class="flex justify-center space-x-4">
+                        <button id="pauseBtn" class="bg-yellow-500 hover:bg-yellow-600 text-white px-6 py-2 rounded-lg transition flex items-center">
+                            <i class="fas fa-pause mr-2"></i> Pause
+                        </button>
+                        <button id="continueBtn" class="bg-green-500 hover:bg-green-600 text-white px-6 py-2 rounded-lg transition hidden flex items-center">
+                            <i class="fas fa-play mr-2"></i> Continue
+                        </button>
+                        <button id="endBtn" class="bg-red-500 hover:bg-red-600 text-white px-6 py-2 rounded-lg transition flex items-center">
+                            <i class="fas fa-stop mr-2"></i> End
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-xl shadow-lg overflow-hidden">
+                <div class="bg-gradient-to-r from-green-600 to-teal-700 text-white p-4">
+                    <h2 class="text-xl font-semibold flex items-center">
+                        <i class="fas fa-list-alt mr-2"></i> Kendaraan Terdeteksi
+                    </h2>
+                </div>
+                <div class="p-4">
+                    <div class="table-container custom-scrollbar">
+                        <table class="w-full text-sm">
+                            <thead class="bg-gray-100 sticky top-0">
+                                <tr>
+                                    <th class="p-2 text-left">ID</th>
+                                    <th class="p-2 text-left">Tipe</th>
+                                    <th class="p-2 text-left">Conf</th>
+                                    <th class="p-2 text-left">Jalur</th>
+                                    <th class="p-2 text-left">Gambar</th>
+                                    <th class="p-2 text-left">Waktu</th>
+                                </tr>
+                            </thead>
+                            <tbody id="detectionsTable"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-xl shadow-lg overflow-hidden lg:col-span-2">
+                <div class="bg-gradient-to-r from-purple-600 to-indigo-700 text-white p-4">
+                    <div class="flex justify-between items-center">
+                        <h2 class="text-xl font-semibold flex items-center">
+                            <i class="fas fa-chart-bar mr-2"></i> Statistik Lalu Lintas
+                        </h2>
+                        <button id="exportBtn" class="bg-white text-purple-700 hover:bg-purple-100 px-4 py-2 rounded-lg transition flex items-center text-sm">
+                            <i class="fas fa-download mr-2"></i> Export Data
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="border-b">
+                    <div class="flex">
+                        <button class="tab-button px-4 py-2 font-medium text-sm active" onclick="switchTab('current')">
+                            Data Saat Ini
+                        </button>
+                        <button class="tab-button px-4 py-2 font-medium text-sm" onclick="switchTab('history-view')">
+                            Lihat Data Histori
+                        </button>
+                        <button class="tab-button px-4 py-2 font-medium text-sm" onclick="switchTab('history')">
+                            Histori Data (Grafik)
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="p-4">
+                    <div id="current-tab" class="tab-content active">
+                        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                            <div>
+                                <h3 class="text-lg font-medium mb-3 text-gray-700">Jumlah Kendaraan per Jalur</h3>
+                                <div class="table-container custom-scrollbar">
+                                    <table class="w-full text-sm">
+                                        <thead class="bg-gray-100 sticky top-0">
+                                            <tr>
+                                                <th class="p-2 text-left">Jalur</th>
+                                                <th class="p-2 text-center">BB</th>
+                                                <th class="p-2 text-center">KS</th>
+                                                <th class="p-2 text-center">MP</th>
+                                                <th class="p-2 text-center">SM</th>
+                                                <th class="p-2 text-center">TB</th>
+                                                <th class="p-2 text-center font-bold">Total</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="statisticsTable"></tbody>
+                                    </table>
+                                </div>
+                                
+                                <!-- Tren Deteksi per Menit Section -->
+                                <div class="mt-6">
+                                    <h3 class="text-lg font-medium mb-3 text-gray-700">Tren Deteksi per Menit</h3>
+                                    <div class="small-chart-container">
+                                        <canvas id="minuteTrendChart"></canvas>
+                                    </div>
+                                    
+                                    <!-- Statistik Cards - Horizontal Layout -->
+                                    <div class="grid grid-cols-3 gap-4 mt-4">
+                                        <div class="stat-card bg-blue-50 p-4 rounded-lg">
+                                            <p class="text-sm text-gray-600">Rata-rata</p>
+                                            <p id="minuteAvg" class="text-2xl font-bold text-blue-700">0</p>
+                                            <p class="text-xs text-gray-500">kendaraan/menit</p>
+                                        </div>
+                                        <div class="stat-card bg-red-50 p-4 rounded-lg">
+                                            <p class="text-sm text-gray-600">Puncak Tertinggi</p>
+                                            <p id="minutePeak" class="text-2xl font-bold text-red-700">0</p>
+                                            <p class="text-xs text-gray-500">kendaraan/menit</p>
+                                        </div>
+                                        <div class="stat-card bg-green-50 p-4 rounded-lg">
+                                            <p class="text-sm text-gray-600">Waktu Puncak</p>
+                                            <p id="minutePeakTime" class="text-lg font-bold text-green-700">-</p>
+                                            <p class="text-xs text-gray-500">terakhir</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div>
+                                <h3 class="text-lg font-medium mb-3 text-gray-700">Distribusi Kendaraan</h3>
+                                <div class="chart-container">
+                                    <canvas id="vehicleChart"></canvas>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- Tren Deteksi per Menit per Kelas Section - Full Width -->
+                        <div class="mt-8">
+                            <h3 class="text-lg font-medium mb-3 text-gray-700">Tren Deteksi per Menit per Kelas</h3>
+                            <div class="large-chart-container">
+                                <canvas id="minuteClassTrendChart"></canvas>
+                            </div>
+                            
+                            <!-- Statistik per Kelas -->
+                            <div class="grid grid-cols-5 gap-4 mt-4">
+                                <div class="stat-card bg-red-50 p-3 rounded-lg text-center">
+                                    <p class="text-xs text-gray-600">BB</p>
+                                    <p id="bbCount" class="text-lg font-bold text-red-700">0</p>
+                                    <p class="text-xs text-gray-500">kendaraan</p>
+                                </div>
+                                <div class="stat-card bg-green-50 p-3 rounded-lg text-center">
+                                    <p class="text-xs text-gray-600">KS</p>
+                                    <p id="ksCount" class="text-lg font-bold text-green-700">0</p>
+                                    <p class="text-xs text-gray-500">kendaraan</p>
+                                </div>
+                                <div class="stat-card bg-yellow-50 p-3 rounded-lg text-center">
+                                    <p class="text-xs text-gray-600">MP</p>
+                                    <p id="mpCount" class="text-lg font-bold text-yellow-700">0</p>
+                                    <p class="text-xs text-gray-500">kendaraan</p>
+                                </div>
+                                <div class="stat-card bg-blue-50 p-3 rounded-lg text-center">
+                                    <p class="text-xs text-gray-600">SM</p>
+                                    <p id="smCount" class="text-lg font-bold text-blue-700">0</p>
+                                    <p class="text-xs text-gray-500">kendaraan</p>
+                                </div>
+                                <div class="stat-card bg-purple-50 p-3 rounded-lg text-center">
+                                    <p class="text-xs text-gray-600">TB</p>
+                                    <p id="tbCount" class="text-lg font-bold text-purple-700">0</p>
+                                    <p class="text-xs text-gray-500">kendaraan</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Tab Baru: Lihat Data Histori -->
+                    <div id="history-view-tab" class="tab-content">
+                        <div class="mb-4 flex flex-wrap gap-3">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Periode</label>
+                                <select id="historyViewPeriod" class="border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                    <option value="specific">Tanggal Tertentu</option>
+                                    <option value="custom">Rentang Tanggal</option>
+                                </select>
+                            </div>
+                            
+                            <!-- Input untuk Tanggal Tertentu -->
+                            <div id="historyViewSpecificDate">
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Tanggal</label>
+                                <input type="date" id="historyViewSpecificDateInput" class="border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                            
+                            <!-- Input untuk Rentang Tanggal (Custom) -->
+                            <div id="historyViewCustomDateRange" class="hidden">
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Dari</label>
+                                <input type="date" id="historyViewStartDate" class="border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                            <div id="historyViewCustomDateRangeEnd" class="hidden">
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Sampai</label>
+                                <input type="date" id="historyViewEndDate" class="border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                            
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Lokasi</label>
+                                <select id="historyViewLocation" class="border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500 w-full">
+                                    <option value="all">Semua Lokasi</option>
+                                </select>
+                            </div>
+                            <div class="self-end">
+                                <button id="loadHistoryViewBtn" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg transition">
+                                    <i class="fas fa-sync-alt mr-2"></i> Muat Data
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                            <div>
+                                <h3 class="text-lg font-medium mb-3 text-gray-700">Jumlah Kendaraan per Jalur</h3>
+                                <div class="table-container custom-scrollbar">
+                                    <table class="w-full text-sm">
+                                        <thead class="bg-gray-100 sticky top-0">
+                                            <tr>
+                                                <th class="p-2 text-left">Jalur</th>
+                                                <th class="p-2 text-center">BB</th>
+                                                <th class="p-2 text-center">KS</th>
+                                                <th class="p-2 text-center">MP</th>
+                                                <th class="p-2 text-center">SM</th>
+                                                <th class="p-2 text-center">TB</th>
+                                                <th class="p-2 text-center font-bold">Total</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="historyViewStatisticsTable"></tbody>
+                                    </table>
+                                </div>
+                                
+                                <!-- Tren Deteksi per Menit Section -->
+                                <div class="mt-6">
+                                    <h3 class="text-lg font-medium mb-3 text-gray-700">Tren Deteksi per Menit</h3>
+                                    <div class="small-chart-container">
+                                        <canvas id="historyViewMinuteTrendChart"></canvas>
+                                    </div>
+                                    
+                                    <!-- Statistik Cards - Horizontal Layout -->
+                                    <div class="grid grid-cols-3 gap-4 mt-4">
+                                        <div class="stat-card bg-blue-50 p-4 rounded-lg">
+                                            <p class="text-sm text-gray-600">Rata-rata</p>
+                                            <p id="historyViewMinuteAvg" class="text-2xl font-bold text-blue-700">0</p>
+                                            <p class="text-xs text-gray-500">kendaraan/menit</p>
+                                        </div>
+                                        <div class="stat-card bg-red-50 p-4 rounded-lg">
+                                            <p class="text-sm text-gray-600">Puncak Tertinggi</p>
+                                            <p id="historyViewMinutePeak" class="text-2xl font-bold text-red-700">0</p>
+                                            <p class="text-xs text-gray-500">kendaraan/menit</p>
+                                        </div>
+                                        <div class="stat-card bg-green-50 p-4 rounded-lg">
+                                            <p class="text-sm text-gray-600">Waktu Puncak</p>
+                                            <p id="historyViewMinutePeakTime" class="text-lg font-bold text-green-700">-</p>
+                                            <p class="text-xs text-gray-500">terakhir</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div>
+                                <h3 class="text-lg font-medium mb-3 text-gray-700">Distribusi Kendaraan</h3>
+                                <div class="chart-container">
+                                    <canvas id="historyViewVehicleChart"></canvas>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- Tren Deteksi per Menit per Kelas Section - Full Width -->
+                        <div class="mt-8">
+                            <h3 class="text-lg font-medium mb-3 text-gray-700">Tren Deteksi per Menit per Kelas</h3>
+                            <div class="large-chart-container">
+                                <canvas id="historyViewMinuteClassTrendChart"></canvas>
+                            </div>
+                            
+                            <!-- Statistik per Kelas -->
+                            <div class="grid grid-cols-5 gap-4 mt-4">
+                                <div class="stat-card bg-red-50 p-3 rounded-lg text-center">
+                                    <p class="text-xs text-gray-600">BB</p>
+                                    <p id="historyViewBbCount" class="text-lg font-bold text-red-700">0</p>
+                                    <p class="text-xs text-gray-500">kendaraan</p>
+                                </div>
+                                <div class="stat-card bg-green-50 p-3 rounded-lg text-center">
+                                    <p class="text-xs text-gray-600">KS</p>
+                                    <p id="historyViewKsCount" class="text-lg font-bold text-green-700">0</p>
+                                    <p class="text-xs text-gray-500">kendaraan</p>
+                                </div>
+                                <div class="stat-card bg-yellow-50 p-3 rounded-lg text-center">
+                                    <p class="text-xs text-gray-600">MP</p>
+                                    <p id="historyViewMpCount" class="text-lg font-bold text-yellow-700">0</p>
+                                    <p class="text-xs text-gray-500">kendaraan</p>
+                                </div>
+                                <div class="stat-card bg-blue-50 p-3 rounded-lg text-center">
+                                    <p class="text-xs text-gray-600">SM</p>
+                                    <p id="historyViewSmCount" class="text-lg font-bold text-blue-700">0</p>
+                                    <p class="text-xs text-gray-500">kendaraan</p>
+                                </div>
+                                <div class="stat-card bg-purple-50 p-3 rounded-lg text-center">
+                                    <p class="text-xs text-gray-600">TB</p>
+                                    <p id="historyViewTbCount" class="text-lg font-bold text-purple-700">0</p>
+                                    <p class="text-xs text-gray-500">kendaraan</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div id="history-tab" class="tab-content">
+                        <div class="mb-4 flex flex-wrap gap-3">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Periode</label>
+                                <select id="historyPeriod" class="border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                    <option value="today">Hari Ini</option>
+                                    <option value="week">Minggu Ini</option>
+                                    <option value="month">Bulan Ini</option>
+                                    <option value="custom">Kustom</option>
+                                </select>
+                            </div>
+                            <div id="customDateRange" class="hidden">
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Dari</label>
+                                <input type="date" id="historyStartDate" class="border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                            <div id="customDateRangeEnd" class="hidden">
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Sampai</label>
+                                <input type="date" id="historyEndDate" class="border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Lokasi</label>
+                                <select id="historyLocation" class="border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500 w-full">
+                                    <option value="all">Semua Lokasi</option>
+                                </select>
+                            </div>
+                            <div class="self-end">
+                                <button id="loadHistoryBtn" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg transition">
+                                    <i class="fas fa-sync-alt mr-2"></i> Muat Data
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                            <div class="lg:col-span-2">
+                                <h3 class="text-lg font-medium mb-3 text-gray-700">Tren Volume Kendaraan</h3>
+                                <div class="chart-container">
+                                    <canvas id="historyChart"></canvas>
+                                </div>
+                            </div>
+                            <div>
+                                <h3 class="text-lg font-medium mb-3 text-gray-700">Statistik Ringkasan</h3>
+                                <div class="bg-gray-50 rounded-lg p-4">
+                                    <div class="space-y-3">
+                                        <div class="flex justify-between">
+                                            <span class="text-gray-600">Total Kendaraan</span>
+                                            <span id="historyTotal" class="font-medium">0</span>
+                                        </div>
+                                        <div class="flex justify-between">
+                                            <span class="text-gray-600">Rata-rata Confidence</span>
+                                            <span id="historyAvg" class="font-medium">0</span>
+                                        </div>
+                                        <div class="flex justify-between">
+                                            <span class="text-gray-600">Puncak Tertinggi</span>
+                                            <span id="historyPeak" class="font-medium">0</span>
+                                        </div>
+                                        <div class="flex justify-between">
+                                            <span class="text-gray-600">Waktu Puncak</span>
+                                            <span id="historyPeakHour" class="font-medium">-</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                
+                                <h3 class="text-lg font-medium mt-6 mb-3 text-gray-700">Distribusi Jenis Kendaraan</h3>
+                                <div class="chart-container" style="height: 200px;">
+                                    <canvas id="historyTypeChart"></canvas>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <footer class="bg-gray-800 text-white py-6 mt-8">
+        <div class="container mx-auto px-4">
+            <div class="flex flex-col md:flex-row justify-between items-center">
+                <div class="mb-4 md:mb-0">
+                    <p class="text-sm">© 2025 Klasifikasi Kendaraan Menggunakan YOLOv11</p>
+                    <p class="text-gray-400 text-xs mt-1">Sistem Pemantauan Klasifikasi Kendaraan Bermotor</p>
+                </div>
+                <div class="flex space-x-4">
+                    <a href="#" class="text-gray-400 hover:text-white transition">
+                        <i class="fab fa-github"></i>
+                    </a>
+                    <a href="#" class="text-gray-400 hover:text-white transition">
+                        <i class="fas fa-info-circle"></i>
+                    </a>
+                    <a href="#" class="text-gray-400 hover:text-white transition">
+                        <i class="fas fa-cog"></i>
+                    </a>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <div id="exportModal" class="modal">
+        <div class="modal-content">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-xl font-semibold">Export Data Deteksi</h3>
+                <span class="close-modal cursor-pointer text-gray-500 hover:text-gray-700">&times;</span>
+            </div>
+            
+            <div class="mb-4">
+                <label class="block text-sm font-medium text-gray-700 mb-1">Format Export</label>
+                <div class="flex space-x-4">
+                    <label class="inline-flex items-center">
+                        <input type="radio" name="exportFormat" value="csv" class="form-radio" checked>
+                        <span class="ml-2">CSV</span>
+                    </label>
+                    <label class="inline-flex items-center">
+                        <input type="radio" name="exportFormat" value="excel" class="form-radio">
+                        <span class="ml-2">Excel</span>
+                    </label>
+                </div>
+            </div>
+            
+            <div class="mb-4">
+                <label class="block text-sm font-medium text-gray-700 mb-1">Rentang Waktu</label>
+                <select id="exportPeriod" class="w-full border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <option value="today">Hari Ini</option>
+                    <option value="week">Minggu Ini</option>
+                    <option value="month">Bulan Ini</option>
+                    <option value="all">Semua Data</option>
+                    <option value="custom">Rentang Kustom</option>
+                </select>
+            </div>
+            
+            <div id="exportCustomDateRange" class="hidden mb-4">
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Dari</label>
+                        <input type="date" id="exportStartDate" class="w-full border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Sampai</label>
+                        <input type="date" id="exportEndDate" class="w-full border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                </div>
+            </div>
+            
+            <div class="mb-4">
+                <label class="block text-sm font-medium text-gray-700 mb-1">Lokasi</label>
+                <select id="exportLocation" class="w-full border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <option value="all">Semua Lokasi</option>
+                </select>
+            </div>
+            
+            <div class="flex justify-end space-x-3">
+                <button class="close-modal px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50">
+                    Batal
+                </button>
+                <button id="confirmExportBtn" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-md">
+                    Export
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div id="notificationContainer"></div>
+
+    <script>
+        let vehicleChart = null;
+        let historyChart = null;
+        let historyTypeChart = null;
+        let minuteTrendChart = null;
+        let minuteClassTrendChart = null;
+        let historyViewVehicleChart = null;
+        let historyViewMinuteTrendChart = null;
+        let historyViewMinuteClassTrendChart = null;
+        
+        const vehicleTypes = ['BB', 'KS', 'MP', 'SM', 'TB'];
+        const vehicleTypeNames = {
+            'BB': 'Bus Besar',
+            'KS': 'Kendaraan Sedang',
+            'MP': 'Motor/Pengendara',
+            'SM': 'Sedan/Mobil',
+            'TB': 'Truk Besar'
+        };
+        const vehicleTypeColors = {
+            'BB': 'rgba(239, 68, 68, 0.7)',
+            'KS': 'rgba(16, 185, 129, 0.7)',
+            'MP': 'rgba(245, 158, 11, 0.7)',
+            'SM': 'rgba(59, 130, 246, 0.7)',
+            'TB': 'rgba(139, 92, 246, 0.7)'
+        };
+        const vehicleTypeBorderColors = {
+            'BB': 'rgba(239, 68, 68, 1)',
+            'KS': 'rgba(16, 185, 129, 1)',
+            'MP': 'rgba(245, 158, 11, 1)',
+            'SM': 'rgba(59, 130, 246, 1)',
+            'TB': 'rgba(139, 92, 246, 1)'
+        };
+        
+        let detectionCount = 0;
+        let startTime = Date.now();
+        let totalVehiclesCount = 0;
+        let activeLanesCount = 0;
+        let currentStatus = 'starting';
+        let allDetections = [];
+        let allLanes = new Set();
+        
+        // Variabel untuk tracking per menit
+        let detectionsThisMinute = 0;
+        let detectionsPerClassThisMinute = {
+            'BB': 0,
+            'KS': 0,
+            'MP': 0,
+            'SM': 0,
+            'TB': 0
+        };
+        let minuteChartUpdater = null;
+        let peakCount = 0;
+        let peakTime = '-';
+        const MAX_CHART_POINTS = 30;
+
+        // Update timestamp
+        function updateTimestamp() {
+            const now = new Date();
+            document.getElementById('timestamp').textContent = now.toLocaleTimeString('id-ID');
+            document.getElementById('lastUpdate').textContent = now.toLocaleTimeString('id-ID');
+        }
+        setInterval(updateTimestamp, 1000);
+        updateTimestamp();
+
+        // Fungsi untuk memperbarui chart tren per menit
+        function updateMinuteTrendChart() {
+            if (!minuteTrendChart || !minuteClassTrendChart) return;
+            
+            const now = new Date();
+            const label = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+            
+            // Update total trend chart
+            minuteTrendChart.data.labels.push(label);
+            minuteTrendChart.data.datasets[0].data.push(detectionsThisMinute);
+            
+            // Update per class trend chart
+            minuteClassTrendChart.data.labels.push(label);
+            vehicleTypes.forEach((type, index) => {
+                minuteClassTrendChart.data.datasets[index].data.push(detectionsPerClassThisMinute[type]);
+            });
+            
+            // Update peak information
+            if (detectionsThisMinute > peakCount) {
+                peakCount = detectionsThisMinute;
+                peakTime = label;
+            }
+            
+            // Batasi jumlah data points
+            if (minuteTrendChart.data.labels.length > MAX_CHART_POINTS) {
+                minuteTrendChart.data.labels.shift();
+                minuteTrendChart.data.datasets[0].data.shift();
+                
+                minuteClassTrendChart.data.labels.shift();
+                vehicleTypes.forEach((type, index) => {
+                    minuteClassTrendChart.data.datasets[index].data.shift();
+                });
+            }
+            
+            minuteTrendChart.update();
+            minuteClassTrendChart.update();
+            
+            // Update statistics
+            const data = minuteTrendChart.data.datasets[0].data;
+            if (data.length > 0) {
+                // Calculate average
+                const sum = data.reduce((a, b) => a + b, 0);
+                const avg = (sum / data.length).toFixed(1);
+                document.getElementById('minuteAvg').textContent = avg;
+                
+                // Update peak information
+                document.getElementById('minutePeak').textContent = peakCount;
+                document.getElementById('minutePeakTime').textContent = peakTime;
+            } else {
+                document.getElementById('minuteAvg').textContent = '0';
+                document.getElementById('minutePeak').textContent = '0';
+                document.getElementById('minutePeakTime').textContent = '-';
+            }
+            
+            // Reset counter untuk menit berikutnya
+            detectionsThisMinute = 0;
+            vehicleTypes.forEach(type => {
+                detectionsPerClassThisMinute[type] = 0;
+            });
+            
+            document.getElementById('detectionRate').textContent = detectionsThisMinute;
+        }
+
+        // Show notification function
+        function showNotification(message, type = 'info') {
+            const container = document.getElementById('notificationContainer');
+            const notification = document.createElement('div');
+            notification.className = `notification ${type}`;
+            notification.textContent = message;
+            
+            container.appendChild(notification);
+            
+            // Trigger animation
+            setTimeout(() => {
+                notification.classList.add('show');
+            }, 10);
+            
+            // Remove notification after 3 seconds
+            setTimeout(() => {
+                notification.classList.remove('show');
+                setTimeout(() => {
+                    container.removeChild(notification);
+                }, 300);
+            }, 3000);
+        }
+
+        // Tab switching function
+        function switchTab(tabName) {
+            document.querySelectorAll('.tab-content').forEach(tab => {
+                tab.classList.remove('active');
+            });
+            document.querySelectorAll('.tab-button').forEach(button => {
+                button.classList.remove('active');
+            });
+            document.getElementById(`${tabName}-tab`).classList.add('active');
+            event.target.classList.add('active');
+            
+            if (tabName === 'history') {
+                // Panggil ulang fungsi untuk memuat daftar lokasi
+                loadLocationFilters();
+                
+                // Inisialisasi chart jika belum ada
+                if (!historyChart) {
+                    initializeHistoryChart();
+                }
+            } else if (tabName === 'history-view') {
+                // Load location filters for history view
+                loadLocationFiltersForHistoryView();
+                
+                // Initialize charts if not exists
+                if (!historyViewVehicleChart) {
+                    initializeHistoryViewCharts();
+                }
+            }
+        }
+
+        // Initialize history chart
+        function initializeHistoryChart() {
+            const ctx = document.getElementById('historyChart').getContext('2d');
+            historyChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'Volume Kendaraan',
+                        data: [],
+                        borderColor: 'rgb(99, 102, 241)',
+                        backgroundColor: 'rgba(99, 102, 241, 0.1)',
+                        tension: 0.3,
+                        fill: true
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: { beginAtZero: true, title: { display: true, text: 'Jumlah Kendaraan' } },
+                        x: { title: { display: true, text: 'Waktu' } }
+                    },
+                    plugins: { 
+                        legend: { display: false }, 
+                        title: { display: true, text: 'Tren Volume Kendaraan' } 
+                    }
+                }
+            });
+            
+            const typeCtx = document.getElementById('historyTypeChart').getContext('2d');
+            historyTypeChart = new Chart(typeCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        data: [],
+                        backgroundColor: ['rgba(255, 99, 132, 0.7)', 'rgba(54, 162, 235, 0.7)', 'rgba(255, 206, 86, 0.7)', 'rgba(75, 192, 192, 0.7)', 'rgba(153, 102, 255, 0.7)'],
+                        borderColor: ['rgba(255, 99, 132, 1)', 'rgba(54, 162, 235, 1)', 'rgba(255, 206, 86, 1)', 'rgba(75, 192, 192, 1)', 'rgba(153, 102, 255, 1)'],
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { 
+                        legend: { position: 'right' }, 
+                        title: { display: true, text: 'Distribusi Jenis Kendaraan' } 
+                    }
+                }
+            });
+            
+            // Load initial history data for today
+            loadHistoryData();
+        }
+
+        // Tambahkan event listener untuk periode di history view
+        document.getElementById('historyViewPeriod').addEventListener('change', function() {
+            const period = this.value;
+            
+            if (period === 'specific') {
+                // Tampilkan input tanggal tertentu, sembunyikan input rentang tanggal
+                document.getElementById('historyViewSpecificDate').classList.remove('hidden');
+                document.getElementById('historyViewCustomDateRange').classList.add('hidden');
+                document.getElementById('historyViewCustomDateRangeEnd').classList.add('hidden');
+            } else if (period === 'custom') {
+                // Tampilkan input rentang tanggal, sembunyikan input tanggal tertentu
+                document.getElementById('historyViewSpecificDate').classList.add('hidden');
+                document.getElementById('historyViewCustomDateRange').classList.remove('hidden');
+                document.getElementById('historyViewCustomDateRangeEnd').classList.remove('hidden');
+            }
+        });
+
+        // Tambahkan fungsi untuk memuat filter lokasi di history view
+        async function loadLocationFiltersForHistoryView() {
+            try {
+                console.log('Memuat data lokasi untuk history view...');
+                
+                const response = await fetch('/api/locations');
+                if (response.ok) {
+                    const locations = await response.json();
+                    console.log('Data lokasi untuk history view:', locations);
+                    
+                    const historyViewLocationSelect = document.getElementById('historyViewLocation');
+                    
+                    // Kosongkan pilihan lama (kecuali 'Semua Lokasi')
+                    historyViewLocationSelect.innerHTML = '<option value="all">Semua Lokasi</option>';
+                    
+                    if (locations.length > 0) {
+                        // Urutkan lokasi berdasarkan nama
+                        locations.sort((a, b) => {
+                            const nameA = a.name || a.location_name || a.nama || '';
+                            const nameB = b.name || b.location_name || b.nama || '';
+                            return nameA.localeCompare(nameB);
+                        });
+                        
+                        locations.forEach(location => {
+                            const option = document.createElement('option');
+                            option.value = location.id || location.location_id || location._id;
+                            option.textContent = location.name || location.location_name || location.nama || 'Lokasi Tanpa Nama';
+                            historyViewLocationSelect.appendChild(option);
+                        });
+                        
+                        console.log(`Berhasil memuat ${locations.length} lokasi untuk history view`);
+                    }
+                }
+            } catch (error) {
+                console.error('Gagal memuat filter lokasi untuk history view:', error);
+            }
+        }
+
+        // Tambahkan fungsi untuk menginisialisasi chart histori view
+        function initializeHistoryViewCharts() {
+            const ctx = document.getElementById('historyViewVehicleChart').getContext('2d');
+            historyViewVehicleChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: vehicleTypes,
+                    datasets: [{
+                        label: 'Jumlah Kendaraan',
+                        data: [0, 0, 0, 0, 0],
+                        backgroundColor: ['rgba(255, 99, 132, 0.7)', 'rgba(54, 162, 235, 0.7)', 'rgba(255, 206, 86, 0.7)', 'rgba(75, 192, 192, 0.7)', 'rgba(153, 102, 255, 0.7)'],
+                        borderColor: ['rgba(255, 99, 132, 1)', 'rgba(54, 162, 235, 1)', 'rgba(255, 206, 86, 1)', 'rgba(75, 192, 192, 1)', 'rgba(153, 102, 255, 1)'],
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+                    plugins: { 
+                        legend: { display: false }, 
+                        title: { display: true, text: 'Total Kendaraan berdasarkan Tipe', font: { size: 16 } },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const label = vehicleTypeNames[context.label] || context.label;
+                                    const value = context.raw;
+                                    const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                                    const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : 0;
+                                    return `${label}: ${value} (${percentage}%)`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+
+            // Inisialisasi chart tren per menit untuk histori view
+            const ctxMinute = document.getElementById('historyViewMinuteTrendChart').getContext('2d');
+            historyViewMinuteTrendChart = new Chart(ctxMinute, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'Jumlah Deteksi',
+                        data: [],
+                        borderColor: 'rgb(99, 102, 241)',
+                        backgroundColor: 'rgba(99, 102, 241, 0.1)',
+                        tension: 0.3,
+                        fill: true
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: { 
+                            beginAtZero: true, 
+                            ticks: { precision: 0 },
+                            title: { display: true, text: 'Jumlah Kendaraan' }
+                        },
+                        x: { 
+                            title: { display: true, text: 'Waktu (per Menit)' }
+                        }
+                    },
+                    plugins: { 
+                        legend: { display: false },
+                        title: { display: true, text: 'Tren Deteksi per Menit' }
+                    }
+                }
+            });
+
+            // Inisialisasi chart tren per menit per kelas untuk histori view
+            const ctxMinuteClass = document.getElementById('historyViewMinuteClassTrendChart').getContext('2d');
+            historyViewMinuteClassTrendChart = new Chart(ctxMinuteClass, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: vehicleTypes.map((type, index) => ({
+                        label: vehicleTypeNames[type],
+                        data: [],
+                        borderColor: vehicleTypeBorderColors[type],
+                        backgroundColor: vehicleTypeColors[type],
+                        tension: 0.3,
+                        fill: false
+                    }))
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: { 
+                            beginAtZero: true, 
+                            ticks: { precision: 0 },
+                            title: { display: true, text: 'Jumlah Kendaraan' }
+                        },
+                        x: { 
+                            title: { display: true, text: 'Waktu (per Menit)' }
+                        }
+                    },
+                    plugins: { 
+                        legend: { 
+                            position: 'top',
+                            labels: {
+                                boxWidth: 12,
+                                padding: 15,
+                                font: {
+                                    size: 11
+                                }
+                            }
+                        },
+                        title: { display: true, text: 'Tren Deteksi per Menit per Kelas' }
+                    }
+                }
+            });
+        }
+
+        // Tambahkan event listener untuk tombol muat data histori view
+        document.getElementById('loadHistoryViewBtn').addEventListener('click', loadHistoryViewData);
+
+        // Tambahkan fungsi untuk memuat data histori view
+        function loadHistoryViewData() {
+            const period = document.getElementById('historyViewPeriod').value;
+            const location = document.getElementById('historyViewLocation').value;
+            
+            let startDate = null;
+            let endDate = null;
+            
+            if (period === 'specific') {
+                // Ambil tanggal tertentu
+                const specificDate = document.getElementById('historyViewSpecificDateInput').value;
+                
+                if (!specificDate) {
+                    showNotification('Harap pilih tanggal yang ingin dilihat', 'warning');
+                    return;
+                }
+                
+                // Untuk tanggal tertentu, set start dan end ke hari yang sama
+                startDate = specificDate;
+                endDate = specificDate; // Backend akan menangani ini sebagai satu hari penuh
+            } else if (period === 'custom') {
+                // Ambil rentang tanggal
+                startDate = document.getElementById('historyViewStartDate').value;
+                endDate = document.getElementById('historyViewEndDate').value;
+                
+                if (!startDate || !endDate) {
+                    showNotification('Harap pilih tanggal mulai dan selesai untuk rentang tanggal', 'warning');
+                    return;
+                }
+            }
+            
+            const loadBtn = document.getElementById('loadHistoryViewBtn');
+            const originalContent = loadBtn.innerHTML;
+            loadBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i> Memuat...';
+            loadBtn.disabled = true;
+
+            // Buat URL untuk endpoint baru
+            const historyViewUrl = `/api/history_view_data?period=${period}&location=${location}${startDate ? `&start_date=${startDate}` : ''}${endDate ? `&end_date=${endDate}` : ''}`;
+
+            fetch(historyViewUrl)
+                .then(response => {
+                    if (!response.ok) {
+                        throw new Error(`Gagal mengambil data (Status: ${response.status})`);
+                    }
+                    return response.json();
+                })
+                .then(data => {
+                    console.log("Data histori view:", data);
+                    
+                    // Cek apakah data kosong
+                    const hasData = data.lane_stats && data.lane_stats.length > 0;
+                    
+                    if (!hasData) {
+                        // Tampilkan notifikasi yang lebih spesifik
+                        if (period === 'specific') {
+                            const specificDate = document.getElementById('historyViewSpecificDateInput').value;
+                            const formattedDate = new Date(specificDate).toLocaleDateString('id-ID', {
+                                weekday: 'long',
+                                year: 'numeric',
+                                month: 'long',
+                                day: 'numeric'
+                            });
+                            showNotification(`Tidak ada data yang tersedia untuk tanggal ${formattedDate}`, 'info');
+                        } else {
+                            showNotification('Tidak ada data yang tersedia untuk periode yang dipilih', 'info');
+                        }
+                        
+                        // Reset tampilan
+                        const tableBody = document.getElementById('historyViewStatisticsTable');
+                        tableBody.innerHTML = '<tr><td colspan="7" class="p-4 text-center text-gray-500">Tidak ada data yang tersedia</td></tr>';
+                        
+                        // Reset chart
+                        if (historyViewVehicleChart) {
+                            historyViewVehicleChart.data.labels = vehicleTypes;
+                            historyViewVehicleChart.data.datasets[0].data = [0, 0, 0, 0, 0];
+                            historyViewVehicleChart.update();
+                        }
+                        
+                        // Reset statistik
+                        document.getElementById('historyViewMinuteAvg').textContent = '0';
+                        document.getElementById('historyViewMinutePeak').textContent = '0';
+                        document.getElementById('historyViewMinutePeakTime').textContent = '-';
+                        
+                        document.getElementById('historyViewBbCount').textContent = '0';
+                        document.getElementById('historyViewKsCount').textContent = '0';
+                        document.getElementById('historyViewMpCount').textContent = '0';
+                        document.getElementById('historyViewSmCount').textContent = '0';
+                        document.getElementById('historyViewTbCount').textContent = '0';
+                        
+                        return;
+                    }
+                    
+                    // Update tabel statistik per jalur
+                    const tableBody = document.getElementById('historyViewStatisticsTable');
+                    tableBody.innerHTML = '';
+                    
+                    data.lane_stats.forEach(laneStat => {
+                        const row = document.createElement('tr');
+                        row.className = 'border-b hover:bg-gray-50';
+                        
+                        let total = 0;
+                        let cells = `<td class="p-2 font-medium">${laneStat.lane}</td>`;
+                        
+                        vehicleTypes.forEach(type => {
+                            const count = laneStat[type] || 0;
+                            total += count;
+                            cells += `<td class="p-2 text-center">${count}</td>`;
+                        });
+                        
+                        cells += `<td class="p-2 text-center font-bold">${total}</td>`;
+                        row.innerHTML = cells;
+                        tableBody.appendChild(row);
+                    });
+                    
+                    // Update chart distribusi kendaraan
+                    if (data.vehicle_distribution && historyViewVehicleChart) {
+                        historyViewVehicleChart.data.labels = data.vehicle_distribution.labels;
+                        historyViewVehicleChart.data.datasets[0].data = data.vehicle_distribution.data;
+                        historyViewVehicleChart.update();
+                    }
+                    
+                    // Update chart tren per menit
+                    if (data.minute_trend && historyViewMinuteTrendChart) {
+                        historyViewMinuteTrendChart.data.labels = data.minute_trend.labels;
+                        historyViewMinuteTrendChart.data.datasets[0].data = data.minute_trend.data;
+                        historyViewMinuteTrendChart.update();
+                        
+                        // Update statistik per menit
+                        if (data.minute_trend.data.length > 0) {
+                            const sum = data.minute_trend.data.reduce((a, b) => a + b, 0);
+                            const avg = (sum / data.minute_trend.data.length).toFixed(1);
+                            document.getElementById('historyViewMinuteAvg').textContent = avg;
+                            
+                            const peak = Math.max(...data.minute_trend.data);
+                            const peakIndex = data.minute_trend.data.indexOf(peak);
+                            const peakTime = data.minute_trend.labels[peakIndex] || '-';
+                            
+                            document.getElementById('historyViewMinutePeak').textContent = peak;
+                            document.getElementById('historyViewMinutePeakTime').textContent = peakTime;
+                        } else {
+                            document.getElementById('historyViewMinuteAvg').textContent = '0';
+                            document.getElementById('historyViewMinutePeak').textContent = '0';
+                            document.getElementById('historyViewMinutePeakTime').textContent = '-';
+                        }
+                    }
+                    
+                    // Update chart tren per menit per kelas
+                    if (data.minute_class_trend && historyViewMinuteClassTrendChart) {
+                        historyViewMinuteClassTrendChart.data.labels = data.minute_class_trend.labels;
+                        
+                        vehicleTypes.forEach((type, index) => {
+                            if (data.minute_class_trend.datasets && data.minute_class_trend.datasets[index]) {
+                                historyViewMinuteClassTrendChart.data.datasets[index].data = data.minute_class_trend.datasets[index].data;
+                            }
+                        });
+                        
+                        historyViewMinuteClassTrendChart.update();
+                        
+                        // Update statistik per kelas
+                        if (data.class_counts) {
+                            document.getElementById('historyViewBbCount').textContent = data.class_counts.BB || 0;
+                            document.getElementById('historyViewKsCount').textContent = data.class_counts.KS || 0;
+                            document.getElementById('historyViewMpCount').textContent = data.class_counts.MP || 0;
+                            document.getElementById('historyViewSmCount').textContent = data.class_counts.SM || 0;
+                            document.getElementById('historyViewTbCount').textContent = data.class_counts.TB || 0;
+                        }
+                    }
+                    
+                    // Tampilkan notifikasi sukses dengan informasi tanggal
+                    if (period === 'specific') {
+                        const specificDate = document.getElementById('historyViewSpecificDateInput').value;
+                        const formattedDate = new Date(specificDate).toLocaleDateString('id-ID', {
+                            weekday: 'long',
+                            year: 'numeric',
+                            month: 'long',
+                            day: 'numeric'
+                        });
+                        showNotification(`Data histori untuk tanggal ${formattedDate} berhasil dimuat`, 'success');
+                    } else {
+                        showNotification('Data histori berhasil dimuat', 'success');
+                    }
+                })
+                .catch(error => {
+                    console.error('Error saat memuat data histori view:', error);
+                    showNotification(error.message, 'error');
+                })
+                .finally(() => {
+                    loadBtn.innerHTML = originalContent;
+                    loadBtn.disabled = false;
+                });
+        }
+
+        // =========================================================================
+        // >> FUNGSI YANG DIPERBARUI UNTUK MENGAMBIL DATA DARI DATABASE BERDASARKAN LOKASI <<
+        // =========================================================================
+        function loadHistoryData() {
+            const period = document.getElementById('historyPeriod').value;
+            const location = document.getElementById('historyLocation').value;
+            
+            // Untuk periode custom, ambil tanggal dari input
+            let startDate = null;
+            let endDate = null;
+            if (period === 'custom') {
+                startDate = document.getElementById('historyStartDate').value;
+                endDate = document.getElementById('historyEndDate').value;
+                
+                if (!startDate || !endDate) {
+                    showNotification('Harap pilih tanggal mulai dan selesai untuk periode kustom', 'warning');
+                    return;
+                }
+            }
+            
+            const loadBtn = document.getElementById('loadHistoryBtn');
+            const originalContent = loadBtn.innerHTML;
+            loadBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i> Memuat...';
+            loadBtn.disabled = true;
+
+            // Buat URL untuk setiap endpoint berdasarkan filter
+            const historyUrl = `/api/history?period=${period}&location=${location}${startDate ? `&start_date=${startDate}` : ''}${endDate ? `&end_date=${endDate}` : ''}`;
+            const summaryUrl = `/api/statistics_summary?period=${period}&location=${location}${startDate ? `&start_date=${startDate}` : ''}${endDate ? `&end_date=${endDate}` : ''}`;
+            const distributionUrl = `/api/vehicle_distribution?period=${period}&location=${location}${startDate ? `&start_date=${startDate}` : ''}${endDate ? `&end_date=${endDate}` : ''}`;
+
+            // Gunakan Promise.all untuk memanggil ketiga API secara paralel
+            Promise.all([
+                fetch(historyUrl),
+                fetch(summaryUrl),
+                fetch(distributionUrl)
+            ])
+            .then(responses => 
+                // Ubah semua respons menjadi JSON
+                Promise.all(responses.map(res => {
+                    if (!res.ok) {
+                        throw new Error(`Gagal mengambil data (Status: ${res.status})`);
+                    }
+                    return res.json();
+                }))
+            )
+            .then(data => {
+                const [historyData, summaryData, distributionData] = data;
+
+                console.log("Data histori dari database:", data);
+
+                // 1. Update Grafik Garis (Tren Volume Kendaraan)
+                historyChart.data.labels = historyData.labels;
+                historyChart.data.datasets[0].data = historyData.data;
+                historyChart.update();
+
+                // 2. Update Kartu Statistik Ringkasan
+                document.getElementById('historyTotal').textContent = summaryData.total;
+                document.getElementById('historyAvg').textContent = summaryData.average;
+                document.getElementById('historyPeak').textContent = summaryData.peak;
+                document.getElementById('historyPeakHour').textContent = summaryData.peak_hour;
+
+                // 3. Update Grafik Donat (Distribusi Tipe Kendaraan)
+                historyTypeChart.data.labels = distributionData.labels;
+                historyTypeChart.data.datasets[0].data = distributionData.data;
+                historyTypeChart.update();
+                
+                showNotification('Data histori berhasil dimuat dari database', 'success');
+            })
+            .catch(error => {
+                console.error('Error saat memuat data histori:', error);
+                showNotification(error.message, 'error');
+            })
+            .finally(() => {
+                // Kembalikan tombol ke keadaan semula
+                loadBtn.innerHTML = originalContent;
+                loadBtn.disabled = false;
+            });
+        }
+
+        // =========================================================================
+        // >> FUNGSI BARU UNTUK MENGAMBIL DAFTAR LOKASI DARI DATABASE <<
+        // =========================================================================
+        async function loadLocationFilters() {
+            try {
+                console.log('Memuat data lokasi dari database...');
+                
+                // Coba beberapa endpoint yang mungkin tersedia
+                const endpoints = ['/api/locations', '/api/get_locations', '/get_locations'];
+                let locations = [];
+                let success = false;
+                
+                for (const endpoint of endpoints) {
+                    try {
+                        console.log(`Mencoba endpoint: ${endpoint}`);
+                        const response = await fetch(endpoint);
+                        
+                        if (response.ok) {
+                            const data = await response.json();
+                            console.log(`Respons dari ${endpoint}:`, data);
+                            
+                            // Handle berbagai format respons yang mungkin
+                            if (Array.isArray(data)) {
+                                locations = data;
+                                success = true;
+                                break;
+                            } else if (data && data.locations) {
+                                locations = data.locations;
+                                success = true;
+                                break;
+                            } else if (data && data.data) {
+                                locations = data.data;
+                                success = true;
+                                break;
+                            }
+                        }
+                    } catch (error) {
+                        console.log(`Endpoint ${endpoint} gagal:`, error);
+                    }
+                }
+                
+                const historyLocationSelect = document.getElementById('historyLocation');
+                const exportLocationSelect = document.getElementById('exportLocation');
+
+                // Kosongkan pilihan lama (kecuali 'Semua Lokasi')
+                historyLocationSelect.innerHTML = '<option value="all">Semua Lokasi</option>';
+                exportLocationSelect.innerHTML = '<option value="all">Semua Lokasi</option>';
+
+                if (success && locations.length > 0) {
+                    // Urutkan lokasi berdasarkan nama
+                    locations.sort((a, b) => {
+                        // Handle berbagai format objek lokasi
+                        const nameA = a.name || a.location_name || a.nama || '';
+                        const nameB = b.name || b.location_name || b.nama || '';
+                        return nameA.localeCompare(nameB);
+                    });
+                    
+                    locations.forEach(location => {
+                        const option = document.createElement('option');
+                        // Handle berbagai format ID lokasi
+                        option.value = location.id || location.location_id || location._id;
+                        // Handle berbagai format nama lokasi
+                        option.textContent = location.name || location.location_name || location.nama || 'Lokasi Tanpa Nama';
+                        historyLocationSelect.appendChild(option.cloneNode(true));
+                        exportLocationSelect.appendChild(option);
+                    });
+                    
+                    console.log(`Berhasil memuat ${locations.length} lokasi dari database`);
+                    showNotification(`Berhasil memuat ${locations.length} lokasi dari database`, 'success');
+                } else {
+                    console.log('Tidak ada lokasi yang ditemukan di database atau semua endpoint gagal');
+                    showNotification('Tidak ada lokasi yang ditemukan di database', 'info');
+                }
+            } catch (error) {
+                console.error('Gagal memuat filter lokasi:', error);
+                showNotification('Gagal memuat filter lokasi dari server', 'error');
+            }
+        }
+
+        // Export data functions
+        document.getElementById('exportBtn').addEventListener('click', function() {
+            document.getElementById('exportModal').style.display = 'block';
+        });
+
+        document.querySelectorAll('.close-modal').forEach(element => {
+            element.addEventListener('click', function() {
+                document.getElementById('exportModal').style.display = 'none';
+            });
+        });
+
+        document.getElementById('exportPeriod').addEventListener('change', function() {
+            document.getElementById('exportCustomDateRange').classList.toggle('hidden', this.value !== 'custom');
+        });
+
+        document.getElementById('historyPeriod').addEventListener('change', function() {
+            const isCustom = this.value === 'custom';
+            document.getElementById('customDateRange').classList.toggle('hidden', !isCustom);
+            document.getElementById('customDateRangeEnd').classList.toggle('hidden', !isCustom);
+        });
+
+        document.getElementById('confirmExportBtn').addEventListener('click', function() {
+            const format = document.querySelector('input[name="exportFormat"]:checked').value;
+            const period = document.getElementById('exportPeriod').value;
+            const location = document.getElementById('exportLocation').value;
+            
+            this.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i> Mengekspor...';
+            this.disabled = true;
+            
+            // This part now fetches from the backend for export
+            const exportUrl = '/api/export';
+            const payload = {
+                format: format,
+                period: period,
+                location: location, // Diubah dari lane menjadi location
+                start_date: period === 'custom' ? document.getElementById('exportStartDate').value : null,
+                end_date: period === 'custom' ? document.getElementById('exportEndDate').value : null
+            };
+
+            fetch(exportUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            })
+            .then(response => {
+                if (!response.ok) {
+                    return response.json().then(err => { throw new Error(err.error || 'Gagal mengekspor data') });
+                }
+                const disposition = response.headers.get('Content-Disposition');
+                const filename = disposition ? disposition.split('filename=')[1] : 'export.data';
+                return response.blob().then(blob => ({ blob, filename }));
+            })
+            .then(({ blob, filename }) => {
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.style.display = 'none';
+                a.href = url;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                window.URL.revokeObjectURL(url);
+                showNotification(`Data berhasil diekspor sebagai ${filename}`, 'success');
+            })
+            .catch(error => {
+                showNotification(error.message, 'error');
+            })
+            .finally(() => {
+                this.innerHTML = 'Export';
+                this.disabled = false;
+                document.getElementById('exportModal').style.display = 'none';
+            });
+        });
+
+        document.getElementById('loadHistoryBtn').addEventListener('click', loadHistoryData);
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const ctx = document.getElementById('vehicleChart').getContext('2d');
+            vehicleChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: vehicleTypes,
+                    datasets: [{
+                        label: 'Jumlah Kendaraan',
+                        data: [0, 0, 0, 0, 0],
+                        backgroundColor: ['rgba(255, 99, 132, 0.7)', 'rgba(54, 162, 235, 0.7)', 'rgba(255, 206, 86, 0.7)', 'rgba(75, 192, 192, 0.7)', 'rgba(153, 102, 255, 0.7)'],
+                        borderColor: ['rgba(255, 99, 132, 1)', 'rgba(54, 162, 235, 1)', 'rgba(255, 206, 86, 1)', 'rgba(75, 192, 192, 1)', 'rgba(153, 102, 255, 1)'],
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+                    plugins: { 
+                        legend: { display: false }, 
+                        title: { display: true, text: 'Total Kendaraan berdasarkan Tipe', font: { size: 16 } },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const label = vehicleTypeNames[context.label] || context.label;
+                                    const value = context.raw;
+                                    const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                                    const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : 0;
+                                    return `${label}: ${value} (${percentage}%)`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+
+            // Inisialisasi chart tren per menit dengan tipe line chart
+            const ctxMinute = document.getElementById('minuteTrendChart').getContext('2d');
+            minuteTrendChart = new Chart(ctxMinute, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'Jumlah Deteksi',
+                        data: [],
+                        borderColor: 'rgb(99, 102, 241)',
+                        backgroundColor: 'rgba(99, 102, 241, 0.1)',
+                        tension: 0.3,
+                        fill: true,
+                        pointBackgroundColor: function(context) {
+                            const value = context.dataset.data[context.dataIndex];
+                            return value === peakCount && value > 0 ? 'rgb(239, 68, 68)' : 'rgb(99, 102, 241)';
+                        },
+                        pointBorderColor: function(context) {
+                            const value = context.dataset.data[context.dataIndex];
+                            return value === peakCount && value > 0 ? 'rgb(239, 68, 68)' : 'rgb(99, 102, 241)';
+                        },
+                        pointRadius: function(context) {
+                            const value = context.dataset.data[context.dataIndex];
+                            return value === peakCount && value > 0 ? 5 : 3;
+                        },
+                        pointHoverRadius: function(context) {
+                            const value = context.dataset.data[context.dataIndex];
+                            return value === peakCount && value > 0 ? 7 : 5;
+                        }
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: { 
+                            beginAtZero: true, 
+                            ticks: { precision: 0 },
+                            title: { display: true, text: 'Jumlah Kendaraan' },
+                            grid: {
+                                display: true,
+                                color: 'rgba(0, 0, 0, 0.05)'
+                            }
+                        },
+                        x: { 
+                            title: { display: true, text: 'Waktu (per Menit)' },
+                            grid: {
+                                display: false
+                            }
+                        }
+                    },
+                    plugins: { 
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                title: function(context) {
+                                    return `Waktu: ${context[0].label}`;
+                                },
+                                label: function(context) {
+                                    const value = context.raw;
+                                    const isPeak = value === peakCount && value > 0;
+                                    return `Jumlah Kendaraan: ${value} ${isPeak ? '(Puncak)' : ''}`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+
+            // Inisialisasi chart tren per menit per kelas
+            const ctxMinuteClass = document.getElementById('minuteClassTrendChart').getContext('2d');
+            minuteClassTrendChart = new Chart(ctxMinuteClass, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: vehicleTypes.map((type, index) => ({
+                        label: vehicleTypeNames[type],
+                        data: [],
+                        borderColor: vehicleTypeBorderColors[type],
+                        backgroundColor: vehicleTypeColors[type],
+                        tension: 0.3,
+                        fill: false,
+                        pointRadius: 3,
+                        pointHoverRadius: 5
+                    }))
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: { 
+                            beginAtZero: true, 
+                            ticks: { precision: 0 },
+                            title: { display: true, text: 'Jumlah Kendaraan' },
+                            grid: {
+                                display: true,
+                                color: 'rgba(0, 0, 0, 0.05)'
+                            }
+                        },
+                        x: { 
+                            title: { display: true, text: 'Waktu (per Menit)' },
+                            grid: {
+                                display: false
+                            }
+                        }
+                    },
+                    plugins: { 
+                        legend: { 
+                            position: 'top',
+                            labels: {
+                                boxWidth: 12,
+                                padding: 15,
+                                font: {
+                                    size: 11
+                                }
+                            }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                title: function(context) {
+                                    return `Waktu: ${context[0].label}`;
+                                },
+                                label: function(context) {
+                                    return `${context.dataset.label}: ${context.raw} kendaraan`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+
+            // Panggil fungsi untuk mengisi filter lokasi saat halaman dimuat
+            loadLocationFilters();
+            
+            // Cek data di database saat halaman dimuat
+            checkDatabaseData();
+        });
+
+        // Fungsi untuk mengecek data di database
+        async function checkDatabaseData() {
+            try {
+                const response = await fetch('/api/check_data');
+                const data = await response.json();
+                
+                console.log("Data di database:", data);
+                
+                // Tampilkan notifikasi tentang data yang ada di database
+                if (data.detections_count > 0) {
+                    showNotification(`Database berisi ${data.detections_count} deteksi kendaraan dari ${data.locations_count} lokasi`, 'info');
+                } else {
+                    showNotification('Database kosong. Silakan jalankan deteksi untuk mengumpulkan data.', 'info');
+                }
+            } catch (error) {
+                console.error('Gagal mengecek data database:', error);
+                showNotification('Gagal terhubung ke database', 'error');
+            }
+        }
+
+        const statusSource = new EventSource('/status');
+        statusSource.onmessage = function(event) {
+            if (event.data === 'finished') {
+                statusSource.close();
+                detectionsSource.close();
+                statisticsSource.close();
+                // Hentikan interval update chart
+                if (minuteChartUpdater) {
+                    clearInterval(minuteChartUpdater);
+                    minuteChartUpdater = null;
+                }
+                showNotification('Proses deteksi telah selesai. Server akan shutdown.', 'info');
+            }
+
+            const status = event.data;
+            currentStatus = status;
+            const statusText = document.getElementById('systemStatus');
+            const statusIndicator = document.getElementById('statusIndicator');
+            const videoFeed = document.getElementById('videoFeed'); // Ambil elemen gambar video
+
+            statusText.textContent = status.charAt(0).toUpperCase() + status.slice(1);
+            statusText.className = `text-lg font-bold mt-1 status-${status}`;
+
+            statusIndicator.className = 'p-3 rounded-full';
+            if (status === 'running') {
+                statusIndicator.classList.add('bg-green-500', 'pulse-animation');
+                // Jika status berjalan dan sumber gambar BUKAN video_feed, kembalikan ke video_feed
+                if (!videoFeed.src.includes('/video_feed')) {
+                // Menambahkan timestamp untuk mencegah browser menggunakan cache gambar lama
+                videoFeed.src = '/video_feed?' + new Date().getTime(); 
+                }
+                // Mulai interval update chart jika belum ada
+                if (!minuteChartUpdater) {
+                    minuteChartUpdater = setInterval(updateMinuteTrendChart, 60000);
+                }
+            } else if (status === 'paused') {
+                statusIndicator.classList.add('bg-yellow-500');
+                statusIndicator.classList.remove('pulse-animation');
+                // Hentikan interval update chart
+                if (minuteChartUpdater) {
+                    clearInterval(minuteChartUpdater);
+                    minuteChartUpdater = null;
+                }
+            } else if (status === 'starting') {
+                statusIndicator.classList.add('bg-blue-500', 'pulse-animation');
+            } else if (status === 'finished') {
+                statusIndicator.classList.add('bg-red-500');
+                statusIndicator.classList.remove('pulse-animation');
+            }
+
+            const [pauseBtn, continueBtn, endBtn] = [document.getElementById('pauseBtn'), document.getElementById('continueBtn'), document.getElementById('endBtn')];
+            pauseBtn.classList.toggle('hidden', status !== 'running');
+            continueBtn.classList.toggle('hidden', status !== 'paused');
+            endBtn.disabled = (status === 'finished');
+        };
+        
+        statusSource.onerror = () => {
+            showNotification('Koneksi status stream terputus. Silakan refresh halaman.', 'error');
+        };
+
+        const detectionsSource = new EventSource('/detections_stream');
+        detectionsSource.onmessage = function(event) {
+            try {
+                const detection = JSON.parse(event.data);
+                allDetections.push(detection);
+                if (detection.lane) allLanes.add(detection.lane);
+                
+                const tableBody = document.getElementById('detectionsTable');
+                const row = document.createElement('tr');
+                row.className = 'border-b hover:bg-gray-50';
+                
+                let vehicleIcon = '';
+                switch(detection.vehicle_type) {
+                    case 'BB': vehicleIcon = '<i class="fas fa-bus text-blue-600"></i>'; break;
+                    case 'KS': vehicleIcon = '<i class="fas fa-car-side text-green-600"></i>'; break;
+                    case 'MP': vehicleIcon = '<i class="fas fa-car text-purple-600"></i>'; break;
+                    case 'SM': vehicleIcon = '<i class="fas fa-motorcycle text-yellow-600"></i>'; break;
+                    case 'TB': vehicleIcon = '<i class="fas fa-truck text-red-600"></i>'; break;
+                }
+                
+                row.innerHTML = `
+                    <td class="p-2">${detection.id}</td>
+                    <td class="p-2">${vehicleIcon} ${detection.vehicle_type}</td>
+                    <td class="p-2">
+                        <div class="w-full bg-gray-200 rounded-full h-2.5"><div class="bg-blue-600 h-2.5 rounded-full" style="width: ${detection.confidence * 100}%"></div></div>
+                        <span class="text-xs">${(detection.confidence * 100).toFixed(0)}%</span>
+                    </td>
+                    <td class="p-2"><span class="bg-indigo-100 text-indigo-800 text-xs font-medium px-2.5 py-0.5 rounded">${detection.lane || '-'}</span></td>
+                    <td class="p-2"><img src="/static/images/vehicles/${detection.vehicle_image}" alt="Vehicle" class="w-16 h-12 object-cover rounded" /></td>
+                    <td class="p-2 text-xs">${new Date(detection.timestamp).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })}</td>
+                `;
+                
+                tableBody.prepend(row);
+                tableBody.parentNode.scrollTop = 0;
+                
+                totalVehiclesCount++;
+                detectionsThisMinute++; // Tambah ke counter per menit
+                detectionsPerClassThisMinute[detection.vehicle_type]++; // Tambah ke counter per kelas
+                
+                // Update counters per kelas
+                document.getElementById('bbCount').textContent = detectionsPerClassThisMinute['BB'];
+                document.getElementById('ksCount').textContent = detectionsPerClassThisMinute['KS'];
+                document.getElementById('mpCount').textContent = detectionsPerClassThisMinute['MP'];
+                document.getElementById('smCount').textContent = detectionsPerClassThisMinute['SM'];
+                document.getElementById('tbCount').textContent = detectionsPerClassThisMinute['TB'];
+                
+                document.getElementById('totalVehicles').textContent = totalVehiclesCount;
+                document.getElementById('detectionRate').textContent = detectionsThisMinute;
+                
+                const elapsedMinutes = (Date.now() - startTime) / 60000;
+                const rate = elapsedMinutes > 0 ? Math.round(++detectionCount / elapsedMinutes) : 0;
+            } catch (e) { console.error('Error parsing detection data:', e); }
+        };
+        
+        detectionsSource.onerror = () => {
+            showNotification('Koneksi deteksi stream terputus. Silakan refresh halaman.', 'error');
+        };
+
+        const statisticsSource = new EventSource('/statistics_stream');
+        statisticsSource.onmessage = function(event) {
+            try {
+                const stats = JSON.parse(event.data);
+                const lanes = {};
+                stats.forEach(stat => {
+                    if (!lanes[stat.lane]) lanes[stat.lane] = { total: 0, ...Object.fromEntries(vehicleTypes.map(vt => [vt, 0])) };
+                    lanes[stat.lane][stat.vehicle_type] = stat.count;
+                });
+                
+                const tableBody = document.getElementById('statisticsTable');
+                tableBody.innerHTML = '';
+                document.getElementById('activeLanes').textContent = Object.keys(lanes).length;
+                
+                Object.keys(lanes).sort().forEach(laneName => {
+                    const counts = lanes[laneName];
+                    const total = vehicleTypes.reduce((sum, vt) => sum + (counts[vt] || 0), 0);
+                    const row = document.createElement('tr');
+                    row.className = 'border-b hover:bg-gray-50';
+                    row.innerHTML = `<td class="p-2 font-medium">${laneName}</td> ${vehicleTypes.map(vt => `<td class="p-2 text-center">${counts[vt] || 0}</td>`).join('')} <td class="p-2 text-center font-bold">${total}</td>`;
+                    tableBody.appendChild(row);
+                });
+
+                const totalCounts = Object.fromEntries(vehicleTypes.map(vt => [vt, 0]));
+                stats.forEach(stat => totalCounts[stat.vehicle_type] += stat.count);
+                vehicleChart.data.datasets[0].data = vehicleTypes.map(vt => totalCounts[vt] || 0);
+                vehicleChart.update();
+            } catch (e) { console.error('Error parsing statistics data:', e); }
+        };
+        
+        statisticsSource.onerror = () => {
+            showNotification('Koneksi statistik stream terputus. Silakan refresh halaman.', 'error');
+        };
+
+        function sendPostRequest(url, buttonId = null) {
+            let button;
+            if (buttonId) {
+                button = document.getElementById(buttonId);
+                button.classList.add('btn-loading');
+            }
+            
+            document.getElementById('refreshIcon').classList.add('fa-spin');
+            
+            fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }})
+            .then(response => response.ok ? response.json() : Promise.reject(`Error: ${response.status}`))
+            .then(data => { if (data.message) showNotification(data.message, 'success'); })
+            .catch(error => showNotification(`Gagal mengirim permintaan: ${error}`, 'error'))
+            .finally(() => {
+                document.getElementById('refreshIcon').classList.remove('fa-spin');
+                if (button) button.classList.remove('btn-loading');
+            });
+        }
+        
+        document.getElementById('pauseBtn').addEventListener('click', () => sendPostRequest('/stop', 'pauseBtn'));
+        document.getElementById('continueBtn').addEventListener('click', () => sendPostRequest('/continue', 'continueBtn'));
+        document.getElementById('endBtn').addEventListener('click', () => {
+            if (confirm('Apakah Anda yakin ingin menghentikan proses deteksi?')) sendPostRequest('/end', 'endBtn');
+        });
+    </script>
+</body>
+</html>

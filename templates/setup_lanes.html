@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Setup Deteksi - Sistem Deteksi Kendaraan</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        canvas { border: 2px solid #e5e7eb; border-radius: 0.5rem; box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05); cursor: crosshair; background-color: #111827; }
+        .lane-list-item:hover { background-color: #f9fafb; }
+        .gradient-bg { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
+        .custom-scrollbar::-webkit-scrollbar { width: 8px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #888; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #555; }
+        .notification { position: fixed; top: 20px; right: 20px; padding: 15px 20px; border-radius: 8px; color: white; font-weight: 500; z-index: 1000; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); transform: translateX(150%); transition: transform 0.3s ease; }
+        .notification.show { transform: translateX(0); }
+    </style>
+</head>
+<body class="bg-gray-100">
+    <header class="gradient-bg text-white shadow-lg">
+        <div class="container mx-auto px-4 py-6">
+            <h1 class="text-2xl font-bold"><i class="fas fa-cogs mr-3"></i>Pengaturan Sesi Deteksi</h1>
+        </div>
+    </header>
+
+    <main class="container mx-auto px-4 py-8">
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <div class="lg:col-span-2 space-y-8">
+                <div class="bg-white rounded-xl shadow-lg p-5">
+                    <h3 class="text-lg font-semibold text-gray-800 mb-4 border-b pb-3 flex items-center"><i class="fas fa-video text-indigo-500 mr-3"></i>Langkah 1: Pilih Sumber Video</h3>
+                    <div class="flex items-center space-x-6 mb-4">
+                        <label class="flex items-center cursor-pointer">
+                            <input type="radio" name="source_type" value="url" class="form-radio" checked>
+                            <span class="ml-2 text-gray-700">URL Stream</span>
+                        </label>
+                        <label class="flex items-center cursor-pointer">
+                            <input type="radio" name="source_type" value="file" class="form-radio">
+                            <span class="ml-2 text-gray-700">File Lokal</span>
+                        </label>
+                    </div>
+                    <div id="url-input-container">
+                        <label for="video-url" class="block text-sm font-medium text-gray-700 mb-1">Masukkan URL Video (YouTube, .m3u8, RTSP, dll)</label>
+                        <input type="text" id="video-url" placeholder="https://..." class="w-full p-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                    <div id="file-input-container" class="hidden">
+                        <label for="video-file" class="block text-sm font-medium text-gray-700 mb-1">Pilih File Video dari Komputer</label>
+                        <input type="file" id="video-file" accept="video/*" class="w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100">
+                    </div>
+                    <button id="apply-video-btn" class="mt-4 w-full bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-md transition flex items-center justify-center"><i class="fas fa-play mr-2"></i> Terapkan & Pratinjau Video</button>
+                </div>
+
+                <div class="bg-white rounded-xl shadow-lg overflow-hidden">
+                    <div class="p-5 border-b font-semibold text-lg text-gray-700 flex items-center"><i class="fas fa-draw-polygon mr-3 text-indigo-500"></i>Langkah 2: Gambar Garis Hitung</div>
+                    <div class="p-4">
+                        <canvas id="lane-canvas" width="640" height="360" class="w-full h-auto"></canvas>
+                        <div id="instruction-text" class="mt-4 text-sm text-gray-600 bg-gray-100 p-3 rounded-lg border">
+                            <i class="fas fa-lightbulb text-yellow-500 mr-2"></i> Terapkan sumber video pada Langkah 1 untuk melihat pratinjau.
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="space-y-6">
+                <div class="bg-white rounded-xl shadow-lg p-5">
+                    <h3 class="text-lg font-semibold text-gray-800 mb-4 border-b pb-3 flex items-center"><i class="fas fa-map-marked-alt text-indigo-500 mr-3"></i>Langkah 3: Tentukan Lokasi</h3>
+                    <div class="mb-4">
+                        <label for="location-select" class="block text-sm font-medium text-gray-700 mb-1">Pilih Lokasi yang Ada <span class="text-red-500">*</span></label>
+                        <select id="location-select" class="w-full p-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-indigo-500">
+                            <option value="">-- Memuat Lokasi --</option>
+                        </select>
+                    </div>
+                    <div id="new-location-form" class="hidden space-y-4 pt-4 border-t">
+                        <h4 class="font-semibold text-gray-600">Detail Lokasi Baru</h4>
+                        <div>
+                            <label for="location-name" class="block text-sm font-medium text-gray-700 mb-1">Nama Lokasi Baru <span class="text-red-500">*</span></label>
+                            <input type="text" id="location-name" placeholder="Contoh: Gerbang Tol Demak" class="w-full p-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                        <div>
+                            <label for="location-description" class="block text-sm font-medium text-gray-700 mb-1">Deskripsi (Opsional)</label>
+                            <textarea id="location-description" placeholder="Arah keluar tol" rows="2" class="w-full p-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-indigo-500"></textarea>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-xl shadow-lg p-5">
+                    <h3 class="text-lg font-semibold text-gray-800 mb-4 border-b pb-3 flex items-center"><i class="fas fa-road text-indigo-500 mr-3"></i>Langkah 4: Konfigurasi Jalur</h3>
+                    <div class="mb-4">
+                        <label for="lane-name" class="block text-sm font-medium text-gray-700 mb-1">Nama Jalur</label>
+                        <div class="flex"><input type="text" id="lane-name" class="flex-1 p-2 border border-gray-300 rounded-l-md focus:ring-2 focus:ring-indigo-500" value="Lane1"></div>
+                    </div>
+                    <button onclick="clearCurrentLine()" class="w-full bg-yellow-500 hover:bg-yellow-600 text-white px-4 py-2 rounded-md transition mb-4"><i class="fas fa-undo mr-2"></i> Batalkan Garis Saat Ini</button>
+                    <div class="max-h-48 overflow-y-auto custom-scrollbar border rounded-md p-3 mb-4">
+                        <ul id="lane-list" class="space-y-2">
+                           <li class="text-center py-6 text-gray-400"><i class="fas fa-exclamation-circle text-3xl mb-2"></i><p>Belum ada jalur</p></li>
+                        </ul>
+                    </div>
+                    <button id="save-button" class="w-full bg-green-600 hover:bg-green-700 text-white px-4 py-3 rounded-lg transition flex items-center justify-center font-bold text-lg"><i class="fas fa-play-circle mr-2"></i> Simpan & Mulai Deteksi</button>
+                </div>
+            </div>
+        </div>
+    </main>
+    
+    <script>
+        const canvas = document.getElementById('lane-canvas');
+        const ctx = canvas.getContext('2d');
+        const instructionText = document.getElementById('instruction-text');
+        
+        let currentLinePoints = [];
+        let lanes = {};
+        const colors = ['#3b82f6', '#ef4444', '#10b981', '#f59e0b', '#8b5cf6', '#d946ef'];
+        let baseImage = new Image();
+
+        function drawCanvas() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            if (baseImage.src && baseImage.complete) {
+                ctx.drawImage(baseImage, 0, 0, canvas.width, canvas.height);
+            } else {
+                ctx.fillStyle = '#111827';
+                ctx.fillRect(0,0,canvas.width, canvas.height);
+                ctx.fillStyle = 'white';
+                ctx.textAlign = 'center';
+                ctx.fillText("Pratinjau video akan tampil di sini", canvas.width/2, canvas.height/2);
+            }
+            Object.entries(lanes).forEach(([laneName, coords], index) => {
+                const color = colors[index % colors.length];
+                ctx.beginPath();
+                ctx.moveTo(coords[0][0], coords[0][1]);
+                ctx.lineTo(coords[1][0], coords[1][1]);
+                ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.stroke();
+                ctx.font = 'bold 14px Inter'; ctx.fillStyle = color;
+                ctx.fillText(laneName, coords[0][0] + 5, coords[0][1] - 8);
+            });
+            if (currentLinePoints.length === 1) {
+                ctx.beginPath();
+                ctx.arc(currentLinePoints[0][0], currentLinePoints[0][1], 5, 0, 2 * Math.PI);
+                ctx.fillStyle = '#ef4444'; ctx.fill();
+            }
+        }
+
+        canvas.addEventListener('click', (e) => {
+            if (!baseImage.src || !baseImage.complete) return showNotification('Terapkan sumber video terlebih dahulu.', 'error');
+            const locationSelection = document.getElementById('location-select').value;
+            if (!locationSelection) return showNotification('Pilih lokasi atau buat lokasi baru terlebih dahulu.', 'error');
+            
+            const laneName = document.getElementById('lane-name').value.trim();
+            if (!laneName) return showNotification('Masukkan nama jalur terlebih dahulu.', 'error');
+            if (lanes[laneName]) return showNotification(`Nama jalur '${laneName}' sudah ada.`, 'error');
+
+            const rect = canvas.getBoundingClientRect();
+            const x = (e.clientX - rect.left) * (canvas.width / rect.width);
+            const y = (e.clientY - rect.top) * (canvas.height / rect.height);
+
+            currentLinePoints.push([x, y]);
+
+            if (currentLinePoints.length === 1) {
+                instructionText.innerHTML = `<i class="fas fa-mouse-pointer text-blue-500 mr-2"></i> Klik titik kedua untuk jalur '<strong>${laneName}</strong>'.`;
+                drawCanvas();
+            } else if (currentLinePoints.length === 2) {
+                lanes[laneName] = currentLinePoints;
+                updateLaneList();
+                currentLinePoints = [];
+                document.getElementById('lane-name').value = `Lane${Object.keys(lanes).length + 1}`;
+                instructionText.innerHTML = `<i class="fas fa-check-circle text-green-500 mr-2"></i> Jalur '<strong>${laneName}</strong>' ditambahkan.`;
+                drawCanvas();
+            }
+        });
+        
+        function clearCurrentLine() {
+            currentLinePoints = [];
+            instructionText.innerHTML = `<i class="fas fa-undo text-yellow-500 mr-2"></i> Pembuatan garis dibatalkan.`;
+            drawCanvas();
+        }
+
+        function updateLaneList() {
+            const laneList = document.getElementById('lane-list');
+            const laneCount = Object.keys(lanes).length;
+            if (laneCount === 0) {
+                laneList.innerHTML = `<li class="text-center py-6 text-gray-400"><i class="fas fa-exclamation-circle text-3xl mb-2"></i><p>Belum ada jalur</p></li>`;
+                return;
+            }
+            laneList.innerHTML = '';
+            Object.keys(lanes).forEach((laneName, index) => {
+                const color = colors[index % colors.length];
+                const li = document.createElement('li');
+                li.className = 'flex justify-between items-center p-2 rounded-md border';
+                li.innerHTML = `<div class="flex items-center"><div class="w-3 h-3 rounded-full mr-3" style="background-color: ${color}"></div><span class="font-medium text-gray-700">${laneName}</span></div><button onclick="deleteLane('${laneName}')" class="bg-red-100 hover:bg-red-200 text-red-700 px-2 py-1 rounded text-xs">Hapus</button>`;
+                laneList.appendChild(li);
+            });
+        }
+
+        function deleteLane(laneName) {
+            delete lanes[laneName];
+            updateLaneList();
+            drawCanvas();
+            showNotification(`Jalur ${laneName} dihapus.`, 'success');
+        }
+        
+        async function saveAndStart() {
+            const locationSelection = document.getElementById('location-select').value;
+            if (!locationSelection) return showNotification('Pilih atau buat lokasi pada Langkah 3.', 'error');
+            if (Object.keys(lanes).length === 0) return showNotification('Tambahkan setidaknya satu jalur pada Langkah 4.', 'error');
+            
+            const saveButton = document.getElementById('save-button');
+            const originalContent = saveButton.innerHTML;
+            saveButton.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i> Menyimpan...';
+            saveButton.disabled = true;
+            
+            let payload = { lanes };
+            if (locationSelection === 'new') {
+                const newLocationName = document.getElementById('location-name').value.trim();
+                if (!newLocationName) {
+                    showNotification('Nama Lokasi Baru wajib diisi.', 'error');
+                    saveButton.innerHTML = originalContent; saveButton.disabled = false; return;
+                }
+                payload.new_location_name = newLocationName;
+                payload.description = document.getElementById('location-description').value.trim();
+            } else {
+                payload.location_id = locationSelection;
+            }
+
+            try {
+                const response = await fetch('/save_lanes', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await response.json();
+                if (!response.ok || data.status !== 'success') throw new Error(data.message || 'Gagal menyimpan konfigurasi');
+                showNotification('Konfigurasi disimpan! Mengalihkan ke dashboard...', 'success');
+                setTimeout(() => { window.location.href = data.redirect; }, 1500);
+            } catch (error) {
+                showNotification(error.message, 'error');
+                saveButton.innerHTML = originalContent; saveButton.disabled = false;
+            }
+        }
+
+        function showNotification(message, type = 'info') {
+            const container = document.body;
+            const notification = document.createElement('div');
+            notification.className = `notification show`;
+            const colors = { success: 'bg-green-500', error: 'bg-red-500', info: 'bg-blue-500' };
+            notification.classList.add(colors[type]);
+            notification.textContent = message;
+            container.appendChild(notification);
+            setTimeout(() => {
+                notification.classList.remove('show');
+                setTimeout(() => container.removeChild(notification), 300);
+            }, 3000);
+        }
+
+        async function loadExistingLocations() {
+            const select = document.getElementById('location-select');
+            try {
+                const response = await fetch('/api/locations');
+                if (!response.ok) throw new Error('Gagal memuat lokasi');
+                const locations = await response.json();
+                select.innerHTML = '<option value="">-- Pilih Lokasi --</option>';
+                locations.forEach(loc => {
+                    const option = document.createElement('option');
+                    option.value = loc.id; option.textContent = loc.name;
+                    select.appendChild(option);
+                });
+                select.innerHTML += '<option value="new" class="font-bold text-indigo-600 mt-2 pt-2 border-t">-- Tambah Lokasi Baru --</option>';
+            } catch (error) {
+                select.innerHTML = '<option value="">Gagal memuat lokasi</option>';
+            }
+        }
+
+        async function applyVideoSource() {
+            const btn = document.getElementById('apply-video-btn');
+            const originalContent = btn.innerHTML;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i> Memproses...';
+            btn.disabled = true;
+
+            const selectedType = document.querySelector('input[name="source_type"]:checked').value;
+            const formData = new FormData();
+            formData.append('source_type', selectedType);
+
+            if (selectedType === 'url') {
+                const videoUrl = document.getElementById('video-url').value;
+                if (!videoUrl) {
+                    showNotification('URL tidak boleh kosong', 'error');
+                    btn.innerHTML = originalContent; btn.disabled = false;
+                    return;
+                }
+                formData.append('url', videoUrl);
+            } else { // type is 'file'
+                const videoFile = document.getElementById('video-file').files[0];
+                if (!videoFile) {
+                    showNotification('Pilih file video terlebih dahulu', 'error');
+                    btn.innerHTML = originalContent; btn.disabled = false;
+                    return;
+                }
+                formData.append('video_file', videoFile);
+            }
+
+            try {
+                const response = await fetch('/set_video_source', { method: 'POST', body: formData });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.message || 'Gagal mengatur sumber video');
+                
+                showNotification(data.message, 'success');
+                // Panggil fungsi untuk memuat frame ke canvas
+                loadFrameToCanvas();
+            } catch(error) {
+                showNotification(error.message, 'error');
+            } finally {
+                btn.innerHTML = originalContent; btn.disabled = false;
+            }
+        }
+
+        function loadFrameToCanvas() {
+            instructionText.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i> Memuat pratinjau video...';
+            // Tambahkan timestamp untuk mencegah browser caching
+            baseImage.src = '/get_frame?' + new Date().getTime(); 
+            baseImage.onload = () => {
+                drawCanvas();
+                instructionText.innerHTML = '<i class="fas fa-check-circle text-green-500 mr-2"></i> Pratinjau siap. Silakan gambar garis pada Langkah 2.';
+            };
+            baseImage.onerror = () => {
+                showNotification('Gagal memuat pratinjau dari sumber video. Pastikan URL/file valid.', 'error');
+                instructionText.innerHTML = '<i class="fas fa-times-circle text-red-500 mr-2"></i> Gagal memuat pratinjau.';
+            }
+        }
+
+        window.onload = () => {
+            // Event listener utama
+            document.getElementById('apply-video-btn').addEventListener('click', applyVideoSource);
+            document.getElementById('save-button').addEventListener('click', saveAndStart);
+            
+            // Event listener untuk radio button
+            document.querySelectorAll('input[name="source_type"]').forEach(radio => {
+                radio.addEventListener('change', (e) => {
+                    document.getElementById('url-input-container').classList.toggle('hidden', e.target.value !== 'url');
+                    document.getElementById('file-input-container').classList.toggle('hidden', e.target.value !== 'file');
+                });
+            });
+
+            // Event listener untuk dropdown lokasi
+            document.getElementById('location-select').addEventListener('change', (e) => {
+                document.getElementById('new-location-form').classList.toggle('hidden', e.target.value !== 'new');
+            });
+
+            // Muat data awal
+            loadExistingLocations();
+            drawCanvas(); // Gambar canvas kosong di awal
+        };
+    </script>
+</body>
+</html>

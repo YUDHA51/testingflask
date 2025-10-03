@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dashboard Publik - Sistem Pemantauan Lalu Lintas</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+      body { font-family: 'Inter', sans-serif; }
+      .status-running { color: #10b981; }
+      .status-paused { color: #f59e0b; }
+      .status-starting { color: #3b82f6; }
+      .status-finished { color: #ef4444; }
+      .chart-container { position: relative; height: 400px; width: 100%; }
+      .gradient-bg { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
+      .card-shadow { box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05); }
+      .hover-scale { transition: transform 0.3s ease; }
+      .hover-scale:hover { transform: scale(1.02); }
+      .pulse-animation { animation: pulse 2s infinite; }
+      @keyframes pulse {
+        0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+        70% { box-shadow: 0 0 0 10px rgba(16, 185, 129, 0); }
+        100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+      }
+      .custom-scrollbar::-webkit-scrollbar { width: 8px; }
+      .custom-scrollbar::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 10px; }
+      .custom-scrollbar::-webkit-scrollbar-thumb { background: #888; border-radius: 10px; }
+      .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #555; }
+      .notification {
+        position: fixed; top: 20px; right: 20px; padding: 15px 20px; border-radius: 8px;
+        color: white; font-weight: 500; z-index: 1000; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+        transform: translateX(150%); transition: transform 0.3s ease;
+      }
+      .notification.show { transform: translateX(0); }
+      .notification.success { background-color: #10b981; }
+      .notification.error { background-color: #ef4444; }
+      .notification.info { background-color: #3b82f6; }
+      .tab-content { display: none; }
+      .tab-content.active { display: block; }
+      .tab-button.active { background-color: #4f46e5; color: white; }
+    </style>
+  </head>
+  <body class="bg-gray-50">
+    <header class="gradient-bg text-white shadow-lg">
+      <div class="container mx-auto px-4 py-6">
+        <div class="flex flex-col md:flex-row justify-between items-center">
+          <div class="flex items-center mb-4 md:mb-0">
+            <i class="fas fa-car-alt text-3xl mr-3"></i>
+            <div>
+              <h1 class="text-2xl font-bold">Pantauan Lalu Lintas Publik</h1>
+              <p class="text-indigo-200 text-sm">Real-time Vehicle Monitoring</p>
+            </div>
+          </div>
+          <div class="flex items-center space-x-4">
+            <div class="text-right">
+              <p class="text-sm text-indigo-200">Waktu Server</p>
+              <p id="lastUpdate" class="font-medium">--:--:--</p>
+            </div>
+            <div class="bg-white bg-opacity-20 rounded-full p-2">
+              <i class="fas fa-satellite-dish"></i>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div class="container mx-auto px-4 py-6">
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+        <div class="bg-white rounded-xl p-4 card-shadow hover-scale">
+          <p class="text-gray-500 text-sm">Total Kendaraan Hari Ini</p>
+          <p id="totalVehicles" class="text-2xl font-bold text-gray-800 mt-1">0</p>
+        </div>
+        <div class="bg-white rounded-xl p-4 card-shadow hover-scale">
+          <p class="text-gray-500 text-sm">Jalur Terpantau</p>
+          <p id="activeLanes" class="text-2xl font-bold text-gray-800 mt-1">0</p>
+        </div>
+        <div class="bg-white rounded-xl p-4 card-shadow hover-scale">
+            <p class="text-gray-500 text-sm">Deteksi/menit</p>
+            <p id="detectionRate" class="text-2xl font-bold text-gray-800 mt-1">0</p>
+        </div>
+        <div class="bg-white rounded-xl p-4 card-shadow hover-scale">
+          <p class="text-gray-500 text-sm">Status Sistem</p>
+          <div class="flex items-center mt-1">
+              <div id="statusIndicator" class="bg-blue-500 p-2 rounded-full mr-2 pulse-animation"></div>
+              <p id="systemStatus" class="text-lg font-bold status-starting">Connecting...</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-1 gap-6">
+        <div class="bg-white rounded-xl shadow-lg overflow-hidden lg:col-span-1">
+          <div class="bg-gradient-to-r from-blue-600 to-indigo-700 text-white p-4">
+            <h2 class="text-xl font-semibold flex items-center"><i class="fas fa-video mr-2"></i> Siaran Langsung Pemantauan</h2>
+          </div>
+          <div class="p-4">
+            <div class="relative mb-4 rounded-lg overflow-hidden bg-gray-900">
+              <img id="videoFeed" src="/video_feed" alt="Video Feed" class="w-full" />
+              <div class="absolute top-0 right-0 bg-black bg-opacity-50 text-white px-3 py-1 rounded-bl-lg">
+                <span id="timestamp" class="text-sm">--:--:--</span>
+              </div>
+            </div>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-xl shadow-lg overflow-hidden lg:col-span-1">
+          <div class="bg-gradient-to-r from-purple-600 to-indigo-700 text-white p-4">
+            <h2 class="text-xl font-semibold flex items-center"><i class="fas fa-chart-bar mr-2"></i> Statistik Lalu Lintas</h2>
+          </div>
+          
+          <div class="border-b">
+            <div class="flex">
+              <button class="tab-button px-4 py-2 font-medium text-sm active" onclick="switchTab('current')">Data Saat Ini</button>
+              <button class="tab-button px-4 py-2 font-medium text-sm" onclick="switchTab('history')">Histori Data</button>
+            </div>
+          </div>
+          
+          <div class="p-4">
+            <div id="current-tab" class="tab-content active">
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                  <h3 class="text-lg font-medium mb-3 text-gray-700">Jumlah Kendaraan per Jalur</h3>
+                  <div class="table-container custom-scrollbar">
+                    <table class="w-full text-sm">
+                      <thead class="bg-gray-100 sticky top-0">
+                        <tr>
+                          <th class="p-2 text-left">Jalur</th>
+                          <th class="p-2 text-center">BB</th><th class="p-2 text-center">KS</th><th class="p-2 text-center">MP</th>
+                          <th class="p-2 text-center">SM</th><th class="p-2 text-center">TB</th>
+                          <th class="p-2 text-center font-bold">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody id="statisticsTable"></tbody>
+                    </table>
+                  </div>
+                </div>
+                <div>
+                  <h3 class="text-lg font-medium mb-3 text-gray-700">Distribusi Kendaraan</h3>
+                  <div class="chart-container"><canvas id="vehicleChart"></canvas></div>
+                </div>
+              </div>
+            </div>
+            
+            <div id="history-tab" class="tab-content">
+              <div class="mb-4 flex flex-wrap gap-3">
+                <div>
+                  <label class="block text-sm font-medium text-gray-700 mb-1">Periode</label>
+                  <select id="historyPeriod" class="border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <option value="today">Hari Ini</option><option value="week">Minggu Ini</option><option value="month">Bulan Ini</option><option value="custom">Kustom</option>
+                  </select>
+                </div>
+                <div id="customDateRange" class="hidden">
+                  <label class="block text-sm font-medium text-gray-700 mb-1">Dari</label>
+                  <input type="date" id="historyStartDate" class="border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+                <div id="customDateRangeEnd" class="hidden">
+                  <label class="block text-sm font-medium text-gray-700 mb-1">Sampai</label>
+                  <input type="date" id="historyEndDate" class="border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+                <div>
+                  <label class="block text-sm font-medium text-gray-700 mb-1">Lokasi</label>
+                  <select id="historyLocation" class="border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500 w-full">
+                    <option value="all">Semua Lokasi</option>
+                  </select>
+                </div>
+                <div class="self-end">
+                  <button id="loadHistoryBtn" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg transition">
+                    <i class="fas fa-sync-alt mr-2"></i> Muat Data
+                  </button>
+                </div>
+              </div>
+              <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div class="lg:col-span-2">
+                  <h3 class="text-lg font-medium mb-3 text-gray-700">Tren Volume Kendaraan</h3>
+                  <div class="chart-container"><canvas id="historyChart"></canvas></div>
+                </div>
+                <div>
+                  <h3 class="text-lg font-medium mb-3 text-gray-700">Statistik Ringkasan</h3>
+                  <div class="bg-gray-50 rounded-lg p-4 space-y-3">
+                    <div class="flex justify-between"><span class="text-gray-600">Total Kendaraan</span><span id="historyTotal" class="font-medium">0</span></div>
+                    <div class="flex justify-between"><span class="text-gray-600">Rata-rata Confidence</span><span id="historyAvg" class="font-medium">0</span></div>
+                    <div class="flex justify-between"><span class="text-gray-600">Puncak Tertinggi</span><span id="historyPeak" class="font-medium">0</span></div>
+                    <div class="flex justify-between"><span class="text-gray-600">Waktu Puncak</span><span id="historyPeakHour" class="font-medium">-</span></div>
+                  </div>
+                  <h3 class="text-lg font-medium mt-6 mb-3 text-gray-700">Distribusi Jenis Kendaraan</h3>
+                  <div class="chart-container" style="height: 200px;"><canvas id="historyTypeChart"></canvas></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <footer class="bg-gray-800 text-white py-6 mt-8">
+      <div class="container mx-auto px-4 text-center">
+          <p class="text-sm">© 2025 Klasifikasi Kendaraan Menggunakan YOLOv11</p>
+          <p class="text-gray-400 text-xs mt-1">Sistem Pemantauan Lalu Lintas Cerdas</p>
+      </div>
+    </footer>
+
+    <div id="notificationContainer"></div>
+
+    <script>
+      let vehicleChart, historyChart, historyTypeChart;
+      const vehicleTypes = ['BB', 'KS', 'MP', 'SM', 'TB'];
+      let startTime = Date.now();
+      let totalVehiclesCount = 0;
+      
+      function updateTimestamp() {
+        const now = new Date();
+        document.getElementById('timestamp').textContent = now.toLocaleTimeString('id-ID');
+        document.getElementById('lastUpdate').textContent = now.toLocaleTimeString('id-ID');
+      }
+      setInterval(updateTimestamp, 1000);
+      updateTimestamp();
+
+      function showNotification(message, type = 'info') {
+        const container = document.getElementById('notificationContainer');
+        const notification = document.createElement('div');
+        notification.className = `notification ${type}`;
+        notification.textContent = message;
+        container.appendChild(notification);
+        setTimeout(() => notification.classList.add('show'), 10);
+        setTimeout(() => {
+          notification.classList.remove('show');
+          setTimeout(() => container.removeChild(notification), 300);
+        }, 3000);
+      }
+
+      function switchTab(tabName) {
+        document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
+        document.querySelectorAll('.tab-button').forEach(button => button.classList.remove('active'));
+        document.getElementById(`${tabName}-tab`).classList.add('active');
+        event.target.classList.add('active');
+        if (tabName === 'history') {
+          loadLocationFilters();
+          if (!historyChart) initializeHistoryChart();
+        }
+      }
+
+      function initializeHistoryChart() {
+        historyChart = new Chart(document.getElementById('historyChart').getContext('2d'), {
+          type: 'line', data: { labels: [], datasets: [{ label: 'Volume Kendaraan', data: [], borderColor: 'rgb(99, 102, 241)', backgroundColor: 'rgba(99, 102, 241, 0.1)', tension: 0.3, fill: true }] },
+          options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true }, x: {} } }
+        });
+        historyTypeChart = new Chart(document.getElementById('historyTypeChart').getContext('2d'), {
+          type: 'doughnut', data: { labels: [], datasets: [{ data: [], backgroundColor: ['#ff6384', '#36a2eb', '#ffce56', '#4bc0c0', '#9966ff'] }] },
+          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right' } } }
+        });
+        loadHistoryData();
+      }
+
+      function loadHistoryData() {
+        const period = document.getElementById('historyPeriod').value;
+        const location = document.getElementById('historyLocation').value;
+        let startDate = null, endDate = null;
+        if (period === 'custom') {
+          startDate = document.getElementById('historyStartDate').value;
+          endDate = document.getElementById('historyEndDate').value;
+          if (!startDate || !endDate) { return showNotification('Harap pilih tanggal mulai dan selesai', 'error'); }
+        }
+        
+        const loadBtn = document.getElementById('loadHistoryBtn');
+        const originalContent = loadBtn.innerHTML;
+        loadBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i> Memuat...';
+        loadBtn.disabled = true;
+
+        const historyUrl = `/api/history?period=${period}&location=${location}${startDate ? `&start_date=${startDate}` : ''}${endDate ? `&end_date=${endDate}` : ''}`;
+        const summaryUrl = `/api/statistics_summary?period=${period}&location=${location}${startDate ? `&start_date=${startDate}` : ''}${endDate ? `&end_date=${endDate}` : ''}`;
+        const distributionUrl = `/api/vehicle_distribution?period=${period}&location=${location}${startDate ? `&start_date=${startDate}` : ''}${endDate ? `&end_date=${endDate}` : ''}`;
+
+        Promise.all([fetch(historyUrl), fetch(summaryUrl), fetch(distributionUrl)])
+        .then(responses => Promise.all(responses.map(res => res.ok ? res.json() : Promise.reject(`Error ${res.status}`))))
+        .then(([historyData, summaryData, distributionData]) => {
+            historyChart.data.labels = historyData.labels;
+            historyChart.data.datasets[0].data = historyData.data;
+            historyChart.update();
+
+            document.getElementById('historyTotal').textContent = summaryData.total;
+            document.getElementById('historyAvg').textContent = summaryData.average;
+            document.getElementById('historyPeak').textContent = summaryData.peak;
+            document.getElementById('historyPeakHour').textContent = summaryData.peak_hour;
+
+            historyTypeChart.data.labels = distributionData.labels;
+            historyTypeChart.data.datasets[0].data = distributionData.data;
+            historyTypeChart.update();
+            showNotification('Data histori berhasil dimuat', 'success');
+        })
+        .catch(error => showNotification(`Gagal memuat histori: ${error}`, 'error'))
+        .finally(() => {
+            loadBtn.innerHTML = originalContent;
+            loadBtn.disabled = false;
+        });
+      }
+
+      async function loadLocationFilters() {
+        try {
+          const response = await fetch('/api/locations');
+          if (!response.ok) throw new Error('Gagal mengambil data lokasi');
+          const locations = await response.json();
+          const locationSelect = document.getElementById('historyLocation');
+          locationSelect.innerHTML = '<option value="all">Semua Lokasi</option>';
+          locations.sort((a, b) => (a.name || '').localeCompare(b.name || '')).forEach(loc => {
+            const option = document.createElement('option');
+            option.value = loc.id;
+            option.textContent = loc.name || 'Lokasi Tanpa Nama';
+            locationSelect.appendChild(option);
+          });
+        } catch (error) {
+          console.error('Gagal memuat filter lokasi:', error);
+          showNotification(error.message, 'error');
+        }
+      }
+
+      document.getElementById('historyPeriod').addEventListener('change', function() {
+        const isCustom = this.value === 'custom';
+        document.getElementById('customDateRange').classList.toggle('hidden', !isCustom);
+        document.getElementById('customDateRangeEnd').classList.toggle('hidden', !isCustom);
+      });
+      document.getElementById('loadHistoryBtn').addEventListener('click', loadHistoryData);
+
+      document.addEventListener('DOMContentLoaded', () => {
+        vehicleChart = new Chart(document.getElementById('vehicleChart').getContext('2d'), {
+          type: 'bar',
+          data: { labels: vehicleTypes, datasets: [{ label: 'Jumlah Kendaraan', data: [0,0,0,0,0], backgroundColor: ['#ff6384', '#36a2eb', '#ffce56', '#4bc0c0', '#9966ff'] }] },
+          options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }, plugins: { legend: { display: false } } }
+        });
+        loadLocationFilters();
+        checkDatabaseData();
+      });
+
+      async function checkDatabaseData() {
+        try {
+          const response = await fetch('/api/check_data');
+          if (!response.ok) return;
+          const data = await response.json();
+          if (data.detections_count > 0) {
+            showNotification(`Terhubung ke database. Ditemukan ${data.detections_count} rekaman deteksi.`, 'info');
+          } else {
+            showNotification('Terhubung ke database. Belum ada data deteksi.`, info');
+          }
+        } catch (error) { console.error('Gagal cek database:', error); }
+      }
+
+      const statusSource = new EventSource('/status');
+      statusSource.onmessage = function(event) {
+        const status = event.data;
+        if (status === 'finished') statusSource.close();
+        
+        const statusText = document.getElementById('systemStatus');
+        const statusIndicator = document.getElementById('statusIndicator');
+        statusText.textContent = status.charAt(0).toUpperCase() + status.slice(1);
+        statusText.className = `text-lg font-bold status-${status}`;
+        statusIndicator.className = 'p-2 rounded-full mr-2';
+
+        if (status === 'running') {
+            statusIndicator.classList.add('bg-green-500', 'pulse-animation');
+        } else if (status === 'finished') {
+            statusIndicator.classList.add('bg-red-500');
+            statusIndicator.classList.remove('pulse-animation');
+        } else {
+            statusIndicator.classList.add('bg-blue-500');
+            statusIndicator.classList.remove('pulse-animation');
+        }
+      };
+
+      const statisticsSource = new EventSource('/statistics_stream');
+      statisticsSource.onmessage = function(event) {
+        try {
+          const stats = JSON.parse(event.data);
+          const lanes = {};
+          stats.forEach(stat => {
+            if (!lanes[stat.lane]) lanes[stat.lane] = { total: 0, ...Object.fromEntries(vehicleTypes.map(vt => [vt, 0])) };
+            lanes[stat.lane][stat.vehicle_type] = stat.count;
+          });
+          
+          const tableBody = document.getElementById('statisticsTable');
+          tableBody.innerHTML = '';
+          document.getElementById('activeLanes').textContent = Object.keys(lanes).length;
+          
+          let totalAllLanes = 0;
+          Object.keys(lanes).sort().forEach(laneName => {
+            const counts = lanes[laneName];
+            const total = vehicleTypes.reduce((sum, vt) => sum + (counts[vt] || 0), 0);
+            totalAllLanes += total;
+            const row = document.createElement('tr');
+            row.className = 'border-b hover:bg-gray-50';
+            row.innerHTML = `<td class="p-2 font-medium">${laneName}</td> ${vehicleTypes.map(vt => `<td class="p-2 text-center">${counts[vt] || 0}</td>`).join('')} <td class="p-2 text-center font-bold">${total}</td>`;
+            tableBody.appendChild(row);
+          });
+          
+          document.getElementById('totalVehicles').textContent = totalAllLanes;
+          
+          const elapsedMinutes = (Date.now() - startTime) / 60000;
+          document.getElementById('detectionRate').textContent = elapsedMinutes > 0 ? Math.round(totalAllLanes / elapsedMinutes) : 0;
+
+          const totalCounts = Object.fromEntries(vehicleTypes.map(vt => [vt, 0]));
+          stats.forEach(stat => totalCounts[stat.vehicle_type] += stat.count);
+          vehicleChart.data.datasets[0].data = vehicleTypes.map(vt => totalCounts[vt] || 0);
+          vehicleChart.update();
+        } catch (e) { console.error('Error parsing statistics:', e); }
+      };
+    </script>
+  </body>
+</html>
